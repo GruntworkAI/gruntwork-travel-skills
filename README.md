@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 
 A family of Claude skills that turn travel confirmations into clean, accurate
-calendar events. Each skill handles one domain (flights today; hotels and ground
+calendar events. Each skill handles one domain (flights and lodging today; ground
 transport planned) and shares a single setup: one dedicated calendar, one config,
 one first-run interview.
 

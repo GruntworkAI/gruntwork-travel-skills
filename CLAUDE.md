@@ -3,8 +3,10 @@
 A family of Claude skills that turn travel confirmations into clean, accurate
 calendar events. Published by **GruntworkAI** under MIT.
 
-**Archetype:** Usable — a distributable skill bundle others install into a Claude
-runtime. Optimize for the installer/end-user experience, not just our dev loop.
+## Archetype: Usable
+
+A distributable skill bundle others install into a Claude runtime. Optimize for
+the installer/end-user experience, not just our dev loop.
 
 ## Workspace
 
