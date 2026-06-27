@@ -11,7 +11,8 @@ one first-run interview.
 Published by **GruntworkAI**.
 
 > **Heads up — these skills write to your calendar.** They create and update
-> events through your connected Google/Outlook account. By design a skill only
+> events through your connected Google Calendar account (v1 is Google-only — see
+> [Work / Outlook calendars](#work--outlook-calendars)). By design a skill only
 > writes after you review and confirm a proposal, and only to the dedicated
 > calendar you name in config (it never creates a calendar and never touches your
 > other calendars). Install pointing at a **dedicated, empty calendar** you made
@@ -38,18 +39,22 @@ This file covers the setup they share.
 
 ### 1. Create a dedicated travel calendar (you, not the skill)
 
-Make a new, empty calendar in Google (or Outlook) just for this — e.g. `Travel`.
-The skills **never create a calendar**; they write only to the one you name in
-config, and stop with an error if it doesn't exist. A dedicated calendar bounds
-blast radius and keeps flight-tracker ingestion clean (see the flights skill's
-README for the Flighty setup).
+Make a new, empty **Google** calendar just for this — e.g. `Travel`. The skills
+**never create a calendar**; they write only to the one you name in config, and
+stop with an error if it doesn't exist. A dedicated calendar bounds blast radius
+and keeps flight-tracker ingestion clean (see the flights skill's README for the
+Flighty setup). (Want events in Outlook too? See
+[Work / Outlook calendars](#work--outlook-calendars).)
 
 ### 2. Connect the calendar connector
 
-Authorize Google Calendar (and Microsoft 365, if using work) in Claude. On Claude
-Desktop this is the connectors settings; Claude Code inherits connectors
-authorized on the same Claude account. The hosted Google/Microsoft connectors
-must be authorized from Claude.ai / Desktop.
+Authorize **Google Calendar** in Claude. On Claude Desktop this is the connectors
+settings; Claude Code inherits connectors authorized on the same Claude account.
+The hosted Google connector must be authorized from Claude.ai / Desktop.
+
+The hosted Microsoft 365 connector is **read-only** — it can't create events — so
+v1 doesn't use it for writes; there's no need to authorize it for these skills.
+See [Work / Outlook calendars](#work--outlook-calendars) for how Outlook fits in.
 
 ### 3. Install
 
@@ -67,9 +72,15 @@ self-hosted specifics.
 
 ### 4. Configure (once, shared by every skill)
 
-Either let a skill set it up — on first use it detects there's no `config.json`,
-runs a short interview, and writes it — or do it by hand: copy
-`config.example.json` to `config.json` and fill in the `REPLACE_ME` values.
+How setup happens depends on your runtime:
+
+- **Filesystem runtimes (Claude Code / OpenClaw / ZeroClaw):** just start a skill.
+  On first use it detects there's no `config.json`, runs a short interview, and
+  **writes `config.json` for you** — nothing to copy by hand.
+- **Claude Desktop:** Desktop has no filesystem access, so the skill can't save
+  the file for you. It interviews you the same way, then shows you the finished
+  config to save once into the skills folder. (Prefer to do it yourself? Copy
+  `config.example.json` to `config.json` and fill in the `REPLACE_ME` values.)
 
 The config is a profile with a `shared` section (calendars, targets, home label —
 used by every skill) plus one section per skill (e.g. `flights` for the
@@ -94,11 +105,34 @@ never published.
 
 ---
 
+## Work / Outlook calendars
+
+**v1 is Google-only.** The skills write events directly to Google calendars. The
+hosted Microsoft 365 / Outlook connector is **read-only** — it can't create
+events — so there's no truthful "write to Outlook" path to ship yet, and the
+config (including a `work` calendar) resolves to Google.
+
+If you live in Outlook, three bridges are planned for **v2** to get these events
+in front of you without a write that silently fails:
+
+- **Subscribe to the Google calendar from Outlook** — add your travel Google
+  calendar to Outlook as a subscribed (read-only) calendar; events flow one way.
+- **Add yourself as an invitee** — the skill writes to Google as usual but adds
+  your Outlook address as an event invitee, so Google emails an invite that lands
+  in your Outlook calendar (per-event or whole-itinerary opt-in).
+- **Generate an `.ics` file** — export a whole itinerary (or one event) as an
+  `.ics` you import into Outlook.
+
+Until v2 lands, point `work` at a Google calendar.
+
+---
+
 ## Requirements
 
 - A Claude runtime that loads skills (OpenClaw / ZeroClaw, Claude Code, Claude
   Desktop).
-- A Google Calendar and/or Microsoft 365 connector.
+- A Google Calendar connector (v1 writes to Google only; see
+  [Work / Outlook calendars](#work--outlook-calendars)).
 - A paid Claude plan (hosted connectors require one).
 - Code execution is optional (accelerates the deterministic helpers where
   available; skills follow the same rules inline where it isn't).
@@ -112,14 +146,14 @@ calendar tools at runtime and never hardcodes tool names — so they run in a
 self-hosted runtime as-is. What differs from Claude Desktop is the *environment*
 around them, not the skills:
 
-**1. You provide the calendar tools.** Desktop's hosted Google / Microsoft 365
-connectors don't exist in a self-hosted runtime. Stand up a Google Calendar (and,
-if you use `work` targets, an Outlook / M365) **MCP server** in the runtime and
-authorize it with your own OAuth credentials or service account. The skills will
-discover and use whatever create/update/search-event tools the runtime exposes;
-your job is to make those tools present. The config's logical `connector` label
-(`"google"` / `"outlook"`) maps to whichever discovered tool serves that calendar
-— the names need not match literally.
+**1. You provide the calendar tools.** Desktop's hosted Google connector doesn't
+exist in a self-hosted runtime. Stand up a Google Calendar **MCP server** in the
+runtime and authorize it with your own OAuth credentials or service account. The
+skills will discover and use whatever create/update/search-event tools the runtime
+exposes; your job is to make those tools present. The config's logical `connector`
+label (`"google"`) maps to whichever discovered tool serves that calendar — the
+names need not match literally. (The schema keeps `connector` per calendar so v2
+can add Outlook without a migration, but v1 resolves every target to Google.)
 
 **2. Validate the calendar semantics once.** The skills depend on two behaviors
 that MCP servers expose differently: all-day events stored as a *date* type with

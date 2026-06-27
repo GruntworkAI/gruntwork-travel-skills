@@ -1,5 +1,5 @@
 {
-  "_comment": "Family config for gruntwork-travel-skills. Copy to config.json and fill REPLACE_ME values, or let a skill's first-run interview create it. 'shared' is set up once and used by every skill (calendars, targets, home). Each skill reads 'shared' plus its own section (e.g. 'flights'). config.json is gitignored so personal values are never published.",
+  "_comment": "Family config for gruntwork-travel-skills. Copy to config.json and fill REPLACE_ME values, or let a skill's first-run interview create it. 'shared' is set up once and used by every skill (calendars, targets, home). Each skill reads 'shared' plus its own section (e.g. 'flights'). config.json is gitignored so personal values are never published. v1 writes to Google calendars only (the hosted Microsoft 365 connector is read-only); Outlook support is planned for v2. A calendar is identified by its exact name; on first successful resolve the skill may add a managed 'calendar_ref' object ({ id, captured_by, captured_at, account_hint }) to that entry to cache the connector's id and self-heal renames. Don't hand-author calendar_ref — the name stays the canonical identity.",
   "active_profile": "default",
   "profiles": {
     "default": {
@@ -10,7 +10,7 @@
             "calendar_name": "REPLACE_ME_personal_calendar"
           },
           "work": {
-            "connector": "outlook",
+            "connector": "google",
             "calendar_name": "REPLACE_ME_work_calendar"
           }
         },

@@ -26,9 +26,10 @@ place. Two modes:
 The all-day span is the point: a "where am I this week" bar you can read at a
 glance in month view.
 
-Calendar-only; writes through the user's Google / Outlook connectors. The helper
-`scripts/build_lodging_events.py` builds the event list (it never touches a
-calendar). Where code execution isn't available, follow the same rules inline.
+Calendar-only; v1 writes to **Google Calendar** only (Outlook isn't supported
+yet — see the README). The helper `scripts/build_lodging_events.py` builds the
+event list (it never touches a calendar). Where code execution isn't available,
+follow the same rules inline.
 
 ## Lodging only — no ground transport
 
@@ -54,17 +55,50 @@ events.
 ### 0a. First run
 
 Same family config as the other skills (repo-root `config.json`, gitignored). If
-missing / `REPLACE_ME` / no calendars, run the shared first-run interview to fill
-the `shared` section. Lodging adds a `lodging` section with `default_checkin_time`
-and `default_checkout_time` (used only for hotel/Airbnb stays).
+missing / `REPLACE_ME` / no calendars, run the **shared first-run interview**
+(canonical in `flights-to-calendar/SKILL.md` step 0a — calendar-first list-and-pick,
+the dedicated-calendar promise, Google-only) to fill the `shared` section. Lodging
+adds a `lodging` section with `default_checkin_time` and `default_checkout_time`
+(used only for hotel/Airbnb stays).
 
 ### 0. Load config and resolve targets (a hard gate)
 
 Read the repo-root `config.json`; this skill uses `shared` merged with `lodging`.
 (`build_lodging_events.py` does the merge and accepts a legacy flat profile.)
 
-- **The calendar must already exist; this skill never creates one.** If it isn't
-  found, stop and tell the user.
+**Discover the calendar tools by capability shape, not by name** (this SKILL.md
+stands alone — don't depend on the flights file at runtime). Each session,
+identify: a **create** tool (required), a **list-events / search** tool (required,
+for the step-4 reconcile), and an **optional list-calendars** tool. Its absence
+means "can't list," not "no calendars." Persist resolved calendar **ids** (durable),
+never tool names.
+
+- **The calendar must already exist; this skill never creates one.**
+
+**Resolve the target calendar — the write-time resolution ladder** (run per target
+before writing). The **name** is the portable identity; the id is a per-connector
+cache that disambiguates duplicates and self-heals renames. The optional,
+skill-managed `calendar_ref { id, captured_by, captured_at, account_hint }`
+(ADR-001) is skill-filled, never hand-authored.
+
+1. **List calendars** on the connector. If listing is unavailable → **name-trust
+   path** (step 5).
+2. **`calendar_ref` present and `captured_by` matches this connector → resolve by
+   id:** id+name match = fast path; id matches but name differs = renamed, use id +
+   refresh name; id not found → fall through.
+3. **Else exact `calendar_name` match:** exactly one → resolve + capture
+   `calendar_ref`; more than one → **ambiguous, do not write** (disambiguate via
+   `account_hint`, then persist the id); zero → **no-calendar escort, never silently
+   fall back** to a primary calendar.
+4. **Persist** the refreshed `calendar_ref` on filesystem runtimes for the next
+   run's fast path.
+5. **Name-trust path** (listing genuinely unavailable): trust the name, but the
+   **first write must read back** via the list-events / search tool so a typo fails
+   loudly on event #1, then self-heals into the id path.
+
+("Can't list" = no list-calendars tool exists; "no calendars" = a list tool
+returned empty. Never infer one from the other.)
+
 - **Confirm** the resolved calendar/targets before writing.
 - **Resolve connectors before writing**; never half-write across targets.
 
@@ -136,6 +170,12 @@ Write programmatically from each `write` block (the stay uses the all-day flag +
 exclusive end; timed events use naive local + zone). Reuse the resolved calendar
 ID. After writing, list the calendar over the stay window and confirm every
 marker in `markers` is present once and the count matches `expected_count`.
+
+**First successful write of a new install — close the loop.** When this is the
+first write after setup, confirm success human-visibly: say it's done, the event
+count, *which calendar to open*, and restate idempotency. For example: "Done. 3
+events are on your Google 'Travel' calendar. Open it to check; tell me if anything's
+off and I'll fix it in place — no duplicates."
 
 **Idempotency.** Marker keyed on **city + check-in date** (you rarely start two
 stays in one city the same day; falls back to the place name if no city):
