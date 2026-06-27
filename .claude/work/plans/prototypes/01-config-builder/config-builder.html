@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<!--
+  gruntwork-travel-skills — config builder (PROTOTYPE, v1 Google-only)
+  Plan: .claude/work/plans/2026-06-22-001-feat-consumer-config-setup-plan.md
+  Single self-contained file. No build step. Works offline via file://.
+  Emits config.json in config.example.json's shape (name-only; no calendar_ref —
+  a static page can't know a calendar id; the skill fills that in on first run).
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Set up your travel calendar</title>
+<style>
+  :root {
+    --bg: #f5f5f7;
+    --card: #ffffff;
+    --ink: #1d1d1f;
+    --ink-2: #6e6e73;
+    --line: #e3e3e6;
+    --accent: #0071e3;
+    --accent-ink: #ffffff;
+    --ok: #1a8f4c;
+    --warn: #b25000;
+    --radius: 18px;
+    --shadow: 0 1px 3px rgba(0,0,0,.06), 0 12px 32px rgba(0,0,0,.06);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font: 17px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    padding: 48px 20px 96px;
+    display: flex;
+    justify-content: center;
+  }
+  .wrap { width: 100%; max-width: 580px; }
+  .hero { text-align: center; margin: 8px 0 32px; }
+  .hero .glyph { font-size: 44px; line-height: 1; }
+  .hero .eyebrow { font-size: 13px; font-weight: 600; letter-spacing: .04em; color: var(--ink-2); margin-top: 10px; }
+  .hero h1 { font-size: 28px; letter-spacing: -.02em; margin: 6px 0 6px; }
+  .hero .intro { color: var(--ink); margin: 12px auto; max-width: 34em; }
+  .hero p { color: var(--ink-2); margin: 0 auto; max-width: 30em; }
+  .flow { text-align: center; color: var(--ink-2); font-size: 14px; margin: -10px auto 26px; max-width: 38em; }
+  .flow b { color: var(--ink); }
+
+  .card {
+    background: var(--card);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    padding: 28px;
+    margin-bottom: 20px;
+  }
+  .card h2 {
+    font-size: 13px; text-transform: uppercase; letter-spacing: .06em;
+    color: var(--ink-2); margin: 0 0 16px; font-weight: 600;
+  }
+  .field { margin-bottom: 18px; }
+  .field:last-child { margin-bottom: 0; }
+  label { display: block; font-weight: 600; margin-bottom: 6px; }
+  .hint { color: var(--ink-2); font-size: 14px; margin: 4px 0 0; }
+  input[type=text], input[type=time], select {
+    width: 100%; padding: 12px 14px; font-size: 17px;
+    border: 1px solid var(--line); border-radius: 11px; background: #fff; color: var(--ink);
+    -webkit-appearance: none; appearance: none;
+  }
+  input:focus, select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 4px rgba(0,113,227,.15); }
+  .row { display: flex; gap: 12px; }
+  .row > * { flex: 1; }
+
+  /* hero calendar field */
+  .calwrap { position: relative; }
+  .calwrap input { font-size: 19px; padding: 14px 16px; }
+  .echo {
+    display: flex; align-items: center; gap: 10px;
+    margin-top: 12px; padding: 12px 14px;
+    background: #f5f8ff; border: 1px solid #d6e4ff; border-radius: 11px;
+    font-weight: 600; color: var(--ink);
+  }
+  .echo .cal-dot { width: 12px; height: 12px; border-radius: 3px; background: var(--accent); flex: none; }
+  .echo .svc { color: var(--ink-2); font-weight: 500; }
+  .confirm { display: flex; gap: 10px; align-items: flex-start; margin-top: 12px; }
+  .confirm input { margin-top: 3px; width: 18px; height: 18px; flex: none; accent-color: var(--accent); }
+  .confirm label { font-weight: 500; margin: 0; }
+
+  .promise {
+    display: flex; gap: 10px; align-items: flex-start;
+    margin-top: 16px; color: var(--ink-2); font-size: 14px;
+  }
+  .promise .lock { flex: none; }
+
+  details { border-top: 1px solid var(--line); padding-top: 14px; margin-top: 6px; }
+  details > summary {
+    cursor: pointer; font-weight: 600; list-style: none; color: var(--accent);
+    font-size: 15px; padding: 2px 0;
+  }
+  details > summary::-webkit-details-marker { display: none; }
+  details > summary::before { content: "›"; display: inline-block; margin-right: 8px; transition: transform .15s; }
+  details[open] > summary::before { transform: rotate(90deg); }
+  details .inner { padding-top: 16px; }
+  .why { font-size: 15px; color: var(--ink-2); }
+
+  .toggle { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .switch { position: relative; width: 50px; height: 30px; flex: none; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider { position: absolute; inset: 0; background: #d6d6da; border-radius: 30px; transition: .2s; }
+  .slider::before { content: ""; position: absolute; height: 24px; width: 24px; left: 3px; top: 3px; background: #fff; border-radius: 50%; transition: .2s; box-shadow: 0 1px 3px rgba(0,0,0,.2); }
+  .switch input:checked + .slider { background: var(--ok); }
+  .switch input:checked + .slider::before { transform: translateX(20px); }
+
+  .danger-note { background: #fff8f0; border: 1px solid #f0d9bf; color: var(--warn); border-radius: 11px; padding: 12px 14px; font-size: 14px; margin-bottom: 16px; }
+
+  /* output */
+  .out h2 { color: var(--ink); font-size: 15px; text-transform: none; letter-spacing: 0; }
+  pre {
+    background: #1d1d1f; color: #e8e8ed; border-radius: 12px; padding: 16px;
+    overflow: auto; font: 13px/1.5 ui-monospace, "SF Mono", Menlo, monospace; margin: 0 0 14px;
+  }
+  .valid { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; margin-bottom: 14px; }
+  .valid.ok { color: var(--ok); }
+  .valid.bad { color: var(--warn); }
+  .actions { display: flex; gap: 12px; }
+  button {
+    flex: 1; padding: 13px 18px; font-size: 16px; font-weight: 600; border-radius: 12px;
+    border: 1px solid var(--line); background: #fff; color: var(--ink); cursor: pointer;
+  }
+  button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  .filehint { color: var(--ink-2); font-size: 13px; margin-top: 12px; text-align: center; }
+  .soon { font-size: 11px; font-weight: 700; color: var(--ink-2); background: var(--line); border-radius: 6px; padding: 2px 7px; margin-left: 8px; vertical-align: middle; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="hero">
+    <div class="glyph">✈️</div>
+    <div class="eyebrow">gruntwork-travel-skills</div>
+    <h1>Where should your trips go?</h1>
+    <p class="intro">This skill turns one travel confirmation into a whole <i>set</i> of clean
+    calendar events — not just the flight, but the gruntwork around it: your ride to the
+    airport, terminal time, layovers, and getting home. Set it up once below.</p>
+    <p>Everything lands on one calendar — and the skill never touches anything else.</p>
+  </div>
+
+  <p class="flow">How this works: fill in the form below → download a <b>config.json</b> file → drop it into the skills folder you unzipped. That’s it.</p>
+
+  <!-- HERO: the one decision that matters -->
+  <div class="card">
+    <h2>Your travel calendar</h2>
+    <div class="field calwrap">
+      <label for="cal">Calendar name</label>
+      <input type="text" id="cal" placeholder="Travel" autocomplete="off" spellcheck="false">
+      <p class="hint">Tip: open your calendar app, copy the calendar’s name, and paste it here — exact match, capitalization included.</p>
+
+      <div class="echo" id="echo" hidden>
+        <span class="cal-dot"></span>
+        <span>You’ll write to: <span id="echoName">Travel</span></span>
+        <span class="svc">· Google</span>
+      </div>
+      <div class="confirm">
+        <input type="checkbox" id="confirm">
+        <label for="confirm">I’ve confirmed this matches my calendar exactly.</label>
+      </div>
+
+      <div class="promise">
+        <span class="lock">🔒</span>
+        <span>Two things this skill will never do: <b>create or delete a calendar</b>.
+        It only writes to the one calendar you name here, and you approve every batch before it’s added.</span>
+      </div>
+    </div>
+
+    <details>
+      <summary>Why a separate calendar?</summary>
+      <div class="inner why">
+        A calendar just for travel keeps these events tidy and easy to hide, and means
+        the skill can never touch your other events. Make a new empty calendar called
+        “Travel” in Google Calendar first — the skill writes to it, but never creates one.
+      </div>
+    </details>
+
+    <details>
+      <summary>Also send trips to a work calendar?</summary>
+      <div class="inner">
+        <div class="field">
+          <label for="work">Work calendar name <span class="soon">Google only in v1</span></label>
+          <input type="text" id="work" placeholder="(leave blank to skip)" autocomplete="off" spellcheck="false">
+          <p class="hint">Outlook isn’t supported yet — coming in v2 (subscribe / invite / .ics export).
+          For now this must be another <b>Google</b> calendar.</p>
+        </div>
+      </div>
+    </details>
+  </div>
+
+  <!-- Home + flight basics -->
+  <div class="card">
+    <h2>Home base</h2>
+    <div class="row">
+      <div class="field">
+        <label for="homeLabel">Name for home</label>
+        <input type="text" id="homeLabel" value="Home" autocomplete="off">
+        <p class="hint">Used in event titles, e.g. “Uber to Home”. Most people leave this as “Home”.</p>
+      </div>
+      <div class="field">
+        <label for="airports">Home airport(s)</label>
+        <input type="text" id="airports" placeholder="LAX  (or: LAX BUR SNA)" autocomplete="off">
+        <p class="hint">Space-separated. Lets a returning trip default its destination to home.</p>
+      </div>
+    </div>
+
+    <details>
+      <summary>Advanced — timing &amp; defaults</summary>
+      <div class="inner">
+        <div class="row">
+          <div class="field"><label>Arrival cushion (min)</label><input type="text" id="cushion" value="90"></div>
+          <div class="field"><label>Default ride (min)</label><input type="text" id="ride" value="60"></div>
+        </div>
+        <div class="row">
+          <div class="field"><label>Deplane → curb (min)</label><input type="text" id="deplane" value="30"></div>
+          <div class="field"><label>Ground transport</label><input type="text" id="ground" value="Uber"></div>
+        </div>
+        <div class="row">
+          <div class="field"><label>Check-in time</label><input type="time" id="checkin" value="16:00"></div>
+          <div class="field"><label>Check-out time</label><input type="time" id="checkout" value="11:00"></div>
+        </div>
+      </div>
+    </details>
+  </div>
+
+  <!-- Power-user: auto_approve, collapsed + off -->
+  <div class="card">
+    <details>
+      <summary>Advanced — unattended runtimes (OpenClaw / ZeroClaw)</summary>
+      <div class="inner">
+        <div class="danger-note">Leave this off unless you run this skill with no human in the loop.
+        Desktop and Claude Code ignore it and always ask first.</div>
+        <div class="field toggle">
+          <span><b>Allow writing without asking</b><br><span class="hint">Off = always propose and wait.</span></span>
+          <label class="switch"><input type="checkbox" id="aa"><span class="slider"></span></label>
+        </div>
+        <div id="aaOpts" hidden>
+          <div class="row">
+            <div class="field"><label>Max events per run</label><input type="text" id="aaMax" value="20"></div>
+            <div class="field"><label>Future-dated only</label>
+              <select id="aaFuture"><option value="true">Yes</option><option value="false">No</option></select>
+            </div>
+          </div>
+          <div class="field"><label>Marker-matched updates only</label>
+            <select id="aaMarker"><option value="false">No (may create new)</option><option value="true">Yes (never create)</option></select>
+          </div>
+        </div>
+      </div>
+    </details>
+  </div>
+
+  <!-- Output -->
+  <div class="card out">
+    <h2>Your config.json</h2>
+    <div class="valid" id="valid"></div>
+    <pre id="preview"></pre>
+    <div class="actions">
+      <button id="copy">Copy</button>
+      <button id="download" class="primary">Download config.json</button>
+    </div>
+    <p class="filehint">Save it as <b>config.json</b> next to <b>README.md</b>, in the folder you unzipped.</p>
+  </div>
+
+</div>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+
+  function airportsArr() {
+    return $("airports").value.trim().split(/\s+/).filter(Boolean).map(function (a) { return a.toUpperCase(); });
+  }
+
+  function buildConfig() {
+    var cal = $("cal").value.trim();
+    var work = $("work").value.trim();
+    var calendars = { personal: { connector: "google", calendar_name: cal || "REPLACE_ME" } };
+    var targets = ["personal"];
+    if (work) { calendars.work = { connector: "google", calendar_name: work }; targets.push("work"); }
+
+    var shared = { calendars: calendars, default_targets: targets, home_label: $("homeLabel").value.trim() || "Home" };
+
+    if ($("aa").checked) {
+      shared.auto_approve = {
+        enabled: true,
+        calendars: ["personal"],
+        max_events_per_run: parseInt($("aaMax").value, 10) || 20,
+        future_dated_only: $("aaFuture").value === "true",
+        updates_via_marker_only: $("aaMarker").value === "true"
+      };
+    }
+
+    return {
+      active_profile: "default",
+      profiles: { "default": {
+        shared: shared,
+        flights: {
+          home_airports: airportsArr(),
+          home_to_airport_ride_min: parseInt($("ride").value, 10) || 60,
+          default_ride_min: parseInt($("ride").value, 10) || 60,
+          deplane_to_curb_min: parseInt($("deplane").value, 10) || 30,
+          arrival_cushion_min: parseInt($("cushion").value, 10) || 90,
+          layover_max_min: 240,
+          layover_ambiguous_max_min: 360,
+          ground_transport_mode: $("ground").value.trim() || "Uber"
+        },
+        lodging: {
+          default_checkin_time: $("checkin").value || "16:00",
+          default_checkout_time: $("checkout").value || "11:00"
+        }
+      } }
+    };
+  }
+
+  function validate() {
+    var cal = $("cal").value.trim();
+    if (!cal) return { ok: false, msg: "Enter your travel calendar name." };
+    if (!$("confirm").checked) return { ok: false, msg: "Confirm the calendar name matches exactly." };
+    return { ok: true, msg: "Looks good — ready to save." };
+  }
+
+  function render() {
+    var cal = $("cal").value.trim();
+    $("echo").hidden = !cal;
+    $("echoName").textContent = cal || "Travel";
+    $("aaOpts").hidden = !$("aa").checked;
+
+    $("preview").textContent = JSON.stringify(buildConfig(), null, 2);
+
+    var v = validate();
+    var el = $("valid");
+    el.className = "valid " + (v.ok ? "ok" : "bad");
+    el.textContent = (v.ok ? "✓ " : "⚠ ") + v.msg;
+    $("download").disabled = !v.ok;
+    $("copy").disabled = !v.ok;
+  }
+
+  $("copy").addEventListener("click", function () {
+    navigator.clipboard.writeText($("preview").textContent).then(function () {
+      $("copy").textContent = "Copied ✓";
+      setTimeout(function () { $("copy").textContent = "Copy"; }, 1500);
+    });
+  });
+
+  $("download").addEventListener("click", function () {
+    var blob = new Blob([$("preview").textContent], { type: "application/json" });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement("a");
+    a.href = url; a.download = "config.json"; a.click();
+    URL.revokeObjectURL(url);
+  });
+
+  document.addEventListener("input", render);
+  document.addEventListener("change", render);
+  render();
+})();
+</script>
+</body>
+</html>
