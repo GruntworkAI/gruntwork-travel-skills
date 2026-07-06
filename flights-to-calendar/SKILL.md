@@ -77,10 +77,10 @@ OpenClaw / ZeroClaw.
 
 ### 0a. First run: set up config if it's missing or unconfigured
 
-Before anything else, check whether this install is configured. Treat the profile
-as **unconfigured** if any of these hold: `config.json` does not exist; a
-`calendar_name` still contains `REPLACE_ME`; or `home_airports` is empty. (A
-fresh clone ships only `config.example.json`; `config.json` is gitignored.)
+First, check whether this install is configured. The profile is **unconfigured**
+if any of these hold: `config.json` is missing; a `calendar_name` still contains
+`REPLACE_ME`; or `home_airports` is empty. (A fresh clone ships only
+`config.example.json`; `config.json` is gitignored.)
 
 If unconfigured, run a short setup interview before parsing any itinerary. Keep it
 to **one question at a time**, lead with the calendar (the one consequential
@@ -90,8 +90,7 @@ targets, home) used by every skill, plus a per-skill `flights` section. The
 interview fills both.
 
 **Open with a one-line orientation, then the promise.** Most users land here right
-after installing and invoking the skill — but don't assume. Say what this is and
-why setup is running:
+after installing — but don't assume. Say what this is and why setup is running:
 
 > "Quick one-time setup — about a minute. This skill turns one travel confirmation
 > into a whole *set* of clean calendar events — not just the flight itself, but the
@@ -104,9 +103,9 @@ Then the promise:
 > "Two things I'll never do: create or delete a calendar. I only write to the one
 > calendar you pick, and you approve every batch before it's added."
 
-**1. Pick the travel calendar (the choice that matters).** This skill writes to
-**Google Calendar** (Outlook isn't supported yet — see the README for the planned
-bridges). Don't make the user type a name if you can avoid it:
+**1. Pick the travel calendar.** This skill writes to **Google Calendar** (Outlook
+isn't supported yet — see the README). Don't make the user type a name if you can
+avoid it:
 
 - **List their calendars and let them pick.** Use the discover-calendar-tools
   procedure (step 0) to find a *list-calendars* tool. If present, show their
@@ -184,8 +183,8 @@ never persist tool names (ephemeral runtime wiring).
 each target before writing anything. The portable identity is the **name**; the id
 is a per-connector cache that disambiguates duplicates and self-heals renames. The
 optional, skill-managed `calendar_ref` has the shape `{ id, captured_by,
-captured_at, account_hint }` (ADR-001): skill-filled, never hand-authored, and
-absent from a fresh `config.example.json`.
+captured_at, account_hint }` (ADR-001): never hand-authored, and absent from a
+fresh `config.example.json`.
 
 1. **List calendars** on the target's connector. If listing is unavailable (no
    list-calendars tool, or it errors), take the **name-trust path** (step 5).
@@ -351,8 +350,7 @@ trip.
 first write after setup, confirm success human-visibly: say it's done, the event
 count, *which calendar to open*, and restate idempotency. For example: "Done. 10
 events are on your Google 'Travel' calendar. Open it to check; tell me if anything's
-off and I'll fix it in place — no duplicates." This tells the user where to look
-and that re-running is safe.
+off and I'll fix it in place — no duplicates."
 
 **Idempotency.** Re-running on the same itinerary must update, not duplicate.
 Every event carries a stable marker in its body:

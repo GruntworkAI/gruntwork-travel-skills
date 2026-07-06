@@ -79,7 +79,7 @@ never tool names.
 before writing). The **name** is the portable identity; the id is a per-connector
 cache that disambiguates duplicates and self-heals renames. The optional,
 skill-managed `calendar_ref { id, captured_by, captured_at, account_hint }`
-(ADR-001) is skill-filled, never hand-authored.
+(ADR-001) is never hand-authored.
 
 1. **List calendars** on the connector. If listing is unavailable → **name-trust
    path** (step 5).
