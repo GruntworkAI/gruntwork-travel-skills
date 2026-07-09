@@ -26,3 +26,6 @@ venv/
 
 # Build output
 dist/
+
+# pytest
+.pytest_cache/
