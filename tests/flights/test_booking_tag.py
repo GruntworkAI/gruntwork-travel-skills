@@ -68,3 +68,29 @@ def test_explicit_booking_locator_overrides_pnr(flights_mod, flights_profile, lo
     result = flights_mod.build_events(data, flights_profile)
     assert result["booking_tag"] == "[ttc:booking:flight:u-summer-colorado]"
     assert all("[ttc:booking:flight:u-summer-colorado]" in e["body"] for e in result["events"])
+
+
+# --- U4: Tier-3 user-named locator helpers ---
+
+def test_slugify_produces_clean_ascii_slugs(flights_mod):
+    assert flights_mod.slugify("Summer in Colorado") == "summer-in-colorado"
+    assert flights_mod.slugify("Tokyo / March 2026!") == "tokyo-march-2026"
+    assert flights_mod.slugify("  multi   space _under ") == "multi-space-under"
+
+
+def test_user_named_locator_is_u_prefixed(flights_mod):
+    assert flights_mod.user_named_locator("Summer in Colorado") == "u-summer-in-colorado"
+    # Composes into a well-formed, domain-namespaced tag.
+    tag = flights_mod.booking_tag("flight", flights_mod.user_named_locator("Summer in Colorado"))
+    assert tag == "[ttc:booking:flight:u-summer-in-colorado]"
+
+
+def test_user_named_locator_flows_through_build(flights_mod, flights_profile, load_fixture):
+    """Tier 3 end-to-end: a user-named trip with no PNR still tags every event."""
+    data = copy.deepcopy(load_fixture("flights/fixtures/alx_ase_roundtrip.json"))
+    for seg in data["segments"]:
+        seg.pop("pnr", None)
+    data["booking_locator"] = flights_mod.user_named_locator("Aspen ski week")
+    result = flights_mod.build_events(data, flights_profile)
+    assert result["booking_tag"] == "[ttc:booking:flight:u-aspen-ski-week]"
+    assert all("[ttc:booking:flight:u-aspen-ski-week]" in e["body"] for e in result["events"])

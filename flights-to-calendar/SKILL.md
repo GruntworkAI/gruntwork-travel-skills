@@ -216,6 +216,30 @@ So a simple round trip with no connections yields five events per direction (ten
 total). A connection adds one flight + one layover inside that journey and does
 **not** add another ground-transport pair.
 
+### 2a. Resolve the booking locator (the trip's grouping key)
+
+Every event gets a **booking tag** `[ttc:booking:flight:{LOCATOR}]` (see the metadata
+convention) so a later change can reconcile the trip *as a unit* (step 4). Resolve
+`{LOCATOR}` down this ladder; stop at the first that applies:
+
+1. **Own record locator (the common case).** The confirmation has a PNR. Nothing to
+   do — `build_events.py` derives it from the segments' shared PNR automatically
+   (normalized: uppercase, whitespace stripped). By hand, tag with the PNR the same way.
+2. **Related-confirmation hybrid** (rare for flights; the norm for lodging). No own
+   PNR, but the trip is tied to a booking that has one. Resolve it via **user-stated
+   wins** ("this is for my UA trip ABC123") → use that; otherwise **search the target
+   calendar** over the trip's date window for an existing `[ttc:booking:flight:*]` tag
+   and **offer** the match ("This looks like your UA trip ABC123 — group them?").
+   Never auto-adopt a coincidental overlap; confirm first.
+3. **User-named** (no locator at all). Offer to name the trip; slugify the answer into
+   `u-{slug}` (helper: `user_named_locator`). If the user declines, write **no** booking
+   tag — the skill then reconciles by per-segment marker only, with no unit-scoped
+   deletes (the safe fallback).
+
+To use a Tier-2 or Tier-3 locator, set `booking_locator` in the JSON you pass to
+`build_events.py`; it overrides the auto-derived PNR. A locator you pass is used
+as-is, so canonicalize it first (a PNR uppercased; a name via `user_named_locator`).
+
 ### 3. Propose
 
 Present the full set as a compact table before writing. For each event show

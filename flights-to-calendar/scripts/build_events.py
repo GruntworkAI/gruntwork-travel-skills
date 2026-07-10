@@ -43,6 +43,7 @@ Each event: title, location, body, start{dateTime,timeZone}, end{dateTime,timeZo
 
 import argparse
 import json
+import re
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -158,6 +159,16 @@ def booking_tag(domain, locator):
     It is additive to — never a replacement for — the per-segment marker, and is
     bracket-terminated so a `contains` search can't prefix-match a longer locator."""
     return f"[ttc:booking:{domain}:{locator}]"
+
+def slugify(text):
+    """Lowercase ASCII slug for a user-named trip locator: runs of non-alphanumeric
+    characters collapse to a single hyphen; leading/trailing hyphens are trimmed."""
+    return re.sub(r"[^a-z0-9]+", "-", str(text).strip().lower()).strip("-")
+
+def user_named_locator(name):
+    """Tier-3 locator from a user-supplied trip name (ADR-002 D3): `u-{slug}`. The
+    `u-` prefix keeps user-named locators from colliding with real record locators."""
+    return f"u-{slugify(name)}"
 
 def resolve_booking_locator(data, segments):
     """The trip-level locator for the booking tag. An explicit `booking_locator`
