@@ -33,26 +33,26 @@ def test_alx_ase_event_count_and_markers(flights_mod, flights_profile, load_fixt
     assert result["warnings"] == []
 
 
-def test_alx_ase_flight_bodies_have_confirmation_and_marker(flights_mod, flights_profile, load_fixture):
+def test_alx_ase_flight_bodies_have_confirmation_marker_and_booking_tag(flights_mod, flights_profile, load_fixture):
     data = load_fixture("flights/fixtures/alx_ase_roundtrip.json")
     result = flights_mod.build_events(data, flights_profile)
     flights = [e for e in result["events"] if e["kind"] == "flight"]
     assert len(flights) == 2
     for e in flights:
-        # Pre-U2: a flight body is exactly Confirmation + marker (no booking tag yet).
-        assert e["body"] == f"Confirmation: TR7XQ2\n{e['marker']}"
+        # U2: a flight body is Confirmation + marker + the additive booking tag.
+        assert e["body"] == f"Confirmation: TR7XQ2\n{e['marker']}\n[ttc:booking:flight:TR7XQ2]"
 
 
-def test_alx_ase_derived_bodies_are_marker_only(flights_mod, flights_profile, load_fixture):
+def test_alx_ase_derived_bodies_are_marker_plus_booking_tag(flights_mod, flights_profile, load_fixture):
     data = load_fixture("flights/fixtures/alx_ase_roundtrip.json")
     result = flights_mod.build_events(data, flights_profile)
     derived = [e for e in result["events"] if e["kind"] != "flight"]
     assert len(derived) == 8
     for e in derived:
-        # Pre-U2: derived events (ground/airport legs) carry only their marker.
-        # NOTE for U5: the PNR lives only on flight bodies, so the legacy
+        # U2: derived legs carry their marker + the booking tag. NOTE for U5: the
+        # PNR/Confirmation line lives only on flight bodies, so the legacy
         # PNR-in-body bridge finds the flight event, not these derived legs.
-        assert e["body"] == e["marker"]
+        assert e["body"] == f"{e['marker']}\n[ttc:booking:flight:TR7XQ2]"
 
 
 def test_write_description_embeds_body(flights_mod, flights_profile, load_fixture):

@@ -276,6 +276,21 @@ flight timezone rule above). This local line is flights-only; single-zone events
 don't need it. Keep
 the body lean.
 
+**Two identity tokens, one purpose each.** Every event body carries two hidden
+`[ttc:...]` tokens:
+- the **per-segment marker** `[ttc:{AIRLINE}{FLIGHT#}:{DEPART_DATE_LOCAL}:{ORIGIN}]`
+  (+ suffix on derived events) — the *within-trip* match key: what changed.
+- the **booking tag** `[ttc:booking:flight:{LOCATOR}]` — the *trip* grouping key: what
+  the segment belongs to. The domain segment (`flight`) namespaces the tag so a flight
+  reconcile search never matches another skill's events even when they share a root
+  locator. `{LOCATOR}` is the PNR (normalized: uppercase, whitespace stripped), or a
+  locator resolved by the step-4 ladder (hybrid `{ROOT_PNR}` / user-named `u-{slug}`).
+  The booking tag is additive — never a replacement for the marker — and is what lets a
+  changed booking reconcile *as a unit* (step 4). When no single locator is
+  determinable (no PNR, or conflicting PNRs across segments), no booking tag is written
+  and the skill reconciles by per-segment marker only. `build_events.py` emits the tag
+  it used as `booking_tag` in its output.
+
 ## Flighty (and similar trackers): nothing to build
 
 Flighty has no write API. Its relevant ingestion path is **calendar sync**: it

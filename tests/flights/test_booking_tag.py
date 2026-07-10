@@ -1,0 +1,70 @@
+"""U2: domain-namespaced booking tag on the flight event model.
+
+Covers tag emission on every event, locator normalization, the no-locator
+fallback (per-segment idempotency, no tag), and the explicit `booking_locator`
+override seam that the U4 ladder uses for the hybrid / user-named tiers.
+"""
+
+import copy
+
+
+def test_booking_tag_helper_is_domain_namespaced(flights_mod):
+    assert flights_mod.booking_tag("flight", "ABC123") == "[ttc:booking:flight:ABC123]"
+    assert flights_mod.booking_tag("lodging", "ABC123") == "[ttc:booking:lodging:ABC123]"
+    # Bracket-terminated so a `contains` search for a shorter locator can't match:
+    tag = flights_mod.booking_tag("flight", "ABC123")
+    assert tag.endswith("]")
+    assert "[ttc:booking:flight:ABC12]" not in tag
+
+
+def test_normalize_locator_uppercases_and_strips_whitespace(flights_mod):
+    assert flights_mod.normalize_locator("tr7xq2") == "TR7XQ2"
+    assert flights_mod.normalize_locator("  ab 12 34 ") == "AB1234"
+
+
+def test_every_event_carries_the_booking_tag(flights_mod, flights_profile, load_fixture):
+    data = load_fixture("flights/fixtures/alx_ase_roundtrip.json")
+    result = flights_mod.build_events(data, flights_profile)
+    assert result["booking_tag"] == "[ttc:booking:flight:TR7XQ2]"
+    # Tag on ALL events — flights and derived legs alike — so the whole booking
+    # reconciles as a unit.
+    assert all("[ttc:booking:flight:TR7XQ2]" in e["body"] for e in result["events"])
+    assert all("[ttc:booking:flight:TR7XQ2]" in e["write"]["description"] for e in result["events"])
+
+
+def test_lowercase_pnr_is_normalized_into_the_tag(flights_mod, flights_profile, load_fixture):
+    data = copy.deepcopy(load_fixture("flights/fixtures/alx_ase_roundtrip.json"))
+    for seg in data["segments"]:
+        seg["pnr"] = "tr7xq2"
+    result = flights_mod.build_events(data, flights_profile)
+    assert result["booking_tag"] == "[ttc:booking:flight:TR7XQ2]"
+
+
+def test_no_pnr_means_no_booking_tag(flights_mod, flights_profile, load_fixture):
+    data = copy.deepcopy(load_fixture("flights/fixtures/alx_ase_roundtrip.json"))
+    for seg in data["segments"]:
+        seg.pop("pnr", None)
+    result = flights_mod.build_events(data, flights_profile)
+    # No determinable locator -> no tag; the skill falls back to per-segment
+    # idempotency (marker-only), and bodies carry no booking token.
+    assert result["booking_tag"] is None
+    assert all("ttc:booking" not in e["body"] for e in result["events"])
+
+
+def test_conflicting_pnrs_means_no_booking_tag(flights_mod, flights_profile, load_fixture):
+    data = copy.deepcopy(load_fixture("flights/fixtures/alx_ase_roundtrip.json"))
+    data["segments"][0]["pnr"] = "AAA111"
+    data["segments"][1]["pnr"] = "BBB222"
+    result = flights_mod.build_events(data, flights_profile)
+    # Two distinct locators can't be grouped safely -> no tag.
+    assert result["booking_tag"] is None
+
+
+def test_explicit_booking_locator_overrides_pnr(flights_mod, flights_profile, load_fixture):
+    """The U4 ladder injects a resolved locator (hybrid / user-named) via
+    booking_locator; it wins over the segments' PNR."""
+    data = copy.deepcopy(load_fixture("flights/fixtures/alx_ase_roundtrip.json"))
+    data["booking_locator"] = "u-summer-colorado"
+    result = flights_mod.build_events(data, flights_profile)
+    assert result["booking_tag"] == "[ttc:booking:flight:u-summer-colorado]"
+    assert all("[ttc:booking:flight:u-summer-colorado]" in e["body"] for e in result["events"])

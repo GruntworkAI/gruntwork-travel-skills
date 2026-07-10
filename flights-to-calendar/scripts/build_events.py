@@ -143,6 +143,45 @@ def build_body(seg, marker):
     lines.append(marker)
     return "\n".join(lines)
 
+def normalize_locator(locator):
+    """Canonicalize a raw record locator (PNR) for the booking tag: strip all
+    whitespace and uppercase. Applied to auto-derived PNRs; a locator resolved
+    by the SKILL.md ladder (user-named slug, hybrid) arrives already canonical."""
+    return "".join(str(locator).split()).upper()
+
+def booking_tag(domain, locator):
+    """Stable, domain-namespaced booking-scope tag (ADR-002 D1 / Resolution A).
+
+    `[ttc:booking:{domain}:{locator}]` groups every event of one booking. The
+    domain segment (`flight`, `lodging`, ...) partitions each skill's reconcile
+    search by construction, so two bookings sharing a root locator never collide.
+    It is additive to — never a replacement for — the per-segment marker, and is
+    bracket-terminated so a `contains` search can't prefix-match a longer locator."""
+    return f"[ttc:booking:{domain}:{locator}]"
+
+def resolve_booking_locator(data, segments):
+    """The trip-level locator for the booking tag. An explicit `booking_locator`
+    (injected by the SKILL.md locator ladder for the hybrid/user-named tiers) wins;
+    otherwise fall back to the PNR shared by the segments (Tier 1). Returns None
+    when no single locator is determinable — the skill then reconciles by
+    per-segment marker only (no booking-scoped grouping or deletes)."""
+    explicit = data.get("booking_locator")
+    if explicit:
+        return str(explicit).strip()
+    pnrs = {s["pnr"] for s in segments if s.get("pnr")}
+    if len(pnrs) == 1:
+        return normalize_locator(next(iter(pnrs)))
+    return None
+
+def attach_booking_tag(events, tag):
+    """Append the booking tag to every event body (flights and derived legs), so
+    the whole booking is reconcilable as a unit. No-op when there is no tag."""
+    if not tag:
+        return events
+    for e in events:
+        e["body"] = e["body"] + "\n" + tag
+    return events
+
 # ---------- segmentation ----------
 
 def segment_journeys(segments, layover_max_min, ambiguous_max_min):
@@ -327,6 +366,9 @@ def build_events(data, profile):
             "is_last_journey": is_last_journey,
         })
 
+    booking_locator = resolve_booking_locator(data, segs)
+    tag = booking_tag("flight", booking_locator) if booking_locator else None
+    attach_booking_tag(events, tag)
     attach_write_fields(events)
     return {
         "events": events,
@@ -335,6 +377,7 @@ def build_events(data, profile):
         "warnings": warnings,
         "expected_count": len(events),
         "markers": [e["marker"] for e in events],
+        "booking_tag": tag,
     }
 
 # ---------- config ----------
