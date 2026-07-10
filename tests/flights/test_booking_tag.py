@@ -60,6 +60,32 @@ def test_conflicting_pnrs_means_no_booking_tag(flights_mod, flights_profile, loa
     assert result["booking_tag"] is None
 
 
+def test_same_pnr_different_case_is_not_treated_as_conflicting(flights_mod, flights_profile, load_fixture):
+    """Normalize-before-dedup: one booking whose segments spell the PNR differently
+    must still resolve to a single tag, not read as conflicting -> None."""
+    data = copy.deepcopy(load_fixture("flights/fixtures/alx_ase_roundtrip.json"))
+    data["segments"][0]["pnr"] = "tr7xq2"
+    data["segments"][1]["pnr"] = "TR7 XQ2"
+    result = flights_mod.build_events(data, flights_profile)
+    assert result["booking_tag"] == "[ttc:booking:flight:TR7XQ2]"
+
+
+def test_explicit_mixed_case_locator_is_canonicalized(flights_mod, flights_profile, load_fixture):
+    """A caller-supplied booking_locator is canonicalized so the written tag matches
+    the searched tag; a `u-` slug is preserved as-is."""
+    data = copy.deepcopy(load_fixture("flights/fixtures/alx_ase_roundtrip.json"))
+    data["booking_locator"] = "ab 12 cd"
+    assert flights_mod.build_events(data, flights_profile)["booking_tag"] == "[ttc:booking:flight:AB12CD]"
+    data["booking_locator"] = "u-keep-me"
+    assert flights_mod.build_events(data, flights_profile)["booking_tag"] == "[ttc:booking:flight:u-keep-me]"
+
+
+def test_user_named_locator_rejects_empty_slug(flights_mod):
+    import pytest
+    with pytest.raises(ValueError):
+        flights_mod.user_named_locator("!!! ---")
+
+
 def test_explicit_booking_locator_overrides_pnr(flights_mod, flights_profile, load_fixture):
     """The U4 ladder injects a resolved locator (hybrid / user-named) via
     booking_locator; it wins over the segments' PNR."""

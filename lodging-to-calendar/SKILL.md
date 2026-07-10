@@ -166,19 +166,29 @@ proceed without a human, and then only within its guardrails: write solely to th
 listed `calendars`, refuse if the event set exceeds `max_events_per_run`, skip any
 event in the past when `future_dated_only` is true, and when
 `updates_via_marker_only` is true write only marker-matched updates (never create
-new events). **Deletes are gated harder than creates** (the `delete_guardrail` helper):
-a removal runs only when `allow_deletes` is true (default false), is forbidden when
-`updates_via_marker_only` is true, and if removals exceed `max_deletes_per_run` the
-**whole run stops and reports** — never a partial write. When deletes are disallowed,
-still apply updates and creates and surface the skipped removals. If a run would breach
-a guardrail, stop and report instead of writing.
+new events). **Deletes are gated harder than creates.** `build_lodging_events.py --plan`
+emits the verdict as `delete_guardrail` alongside the plan — **key on its `action`
+field**: `abort_run` = write **nothing** (check first); `skip_deletes` = apply updates
+and creates, surface the removals, delete nothing; `proceed` = apply all three. This
+encodes: a removal runs only when `allow_deletes` is true (default false), is forbidden
+when `updates_via_marker_only` is true, and if removals exceed `max_deletes_per_run` the
+whole run aborts — never a partial write. If a run would breach a guardrail, stop and
+report instead of writing.
 
 ### 4. Write, then reconcile (idempotently)
 
-Write programmatically from each `write` block (the stay uses the all-day flag +
-exclusive end; timed events use naive local + zone). Reuse the resolved calendar
-ID. After writing, list the calendar over the stay window and confirm every
-marker in `markers` is present once and the count matches `expected_count`.
+**Reconcile first — then write only the difference.** Do not blind-create the event set
+on anything but a brand-new stay: resolve the booking tag (step 2a) -> **gather** ->
+**diff** -> **propose** -> **execute update, then create, then delete last** ->
+**verify** (steps under "Idempotency & reconcile-as-a-unit" below). A blind create-loop
+is correct only when the gather returns nothing; otherwise it duplicates the stay bar
+and check-in/out events.
+
+**Write mechanics.** Issue the create/update calls the diff produces from each `write`
+block (the stay uses the all-day flag + exclusive end; timed events use naive local +
+zone). Reuse the resolved calendar ID. After writing, list the calendar over the stay
+window and confirm every marker in `markers` is present once and the count matches
+`expected_count`.
 
 **Idempotency & reconcile-as-a-unit.** Re-running must update in place, not
 duplicate — and a *changed* stay must reconcile as a whole (move it, or remove it),
@@ -193,11 +203,15 @@ stay. For each target calendar:
    stay window (a generous forward range). The hits are the stay's existing events **E**
    and the deletion scope; nothing outside this booking is ever a delete candidate.
 2. **Legacy bridge** (only when the tag search is empty and a locator is known). Events
-   written before the booking tag existed won't appear in step 1. Search the calendar
-   body for `Confirmation: {LOCATOR}` (every lodging event carries the confirmation, so
-   this finds them directly); helpers `is_legacy_booking_event`, `gather_legacy_existing`.
-   **Confirm the matches**, adopt only the skill's own events as **E**, and surface any
-   `fromGmail`/foreign match. Updating an adopted event backfills the booking tag.
+   written before the booking tag existed won't appear in step 1. Pass the **full
+   stay-window event list** and the locator to `gather_legacy_existing`: it finds the
+   stay's events by their `Confirmation: {LOCATOR}` line and — via its domain guard —
+   adopts **only `[ttc:lodging:...]` markers**, so a flight event that shares the locator
+   (the Tier-2 anchor case, where the stay reuses the flight PNR) is never pulled in.
+   Note this only recovers legacy **Tier-1** stays that had their own confirmation
+   written in the body; a legacy hybrid/personal stay (no confirmation line) can't be
+   bridged this way and is handled as a fresh write. **Confirm the matches**; `skipped`
+   (`fromGmail`) is surfaced, not adopted. Updating an adopted event backfills the tag.
 3. **Diff.** Run `build_lodging_events.py --plan` with **E** as `existing` (or apply the
    rule by hand): marker in both → **update in place**; new only → **create**; in **E**
    only → **delete candidate** (stay moved to a new check-in date, or cancelled).

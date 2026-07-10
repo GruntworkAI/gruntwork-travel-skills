@@ -70,6 +70,26 @@ def test_gmail_added_flight_is_surfaced_not_adopted(flights_mod, flights_profile
     assert len(existing) == 5
 
 
+def test_foreign_domain_event_sharing_the_locator_is_not_adopted(flights_mod, flights_profile, load_fixture):
+    """A lodging event whose body carries the same confirmation string (a cross-domain
+    locator collision, or the Tier-2 case) must NOT be adopted or delete-candidated by
+    the flights bridge — the domain guard restores the cross-domain disjointness the
+    tag search has by construction."""
+    old = flights_mod.build_events(load_fixture("flights/fixtures/alx_ase_roundtrip.json"), flights_profile)
+    legacy = _legacy_calendar(old)
+    # A hotel event on the same calendar that happens to share the PNR string.
+    legacy.append({
+        "marker": "[ttc:lodging:ASPEN:2026-08-10]:stay",
+        "event_id": "hotel-1",
+        "body": "Confirmation: TR7XQ2\n[ttc:lodging:ASPEN:2026-08-10]:stay",
+    })
+    existing, skip = flights_mod.gather_legacy_existing(legacy, "TR7XQ2")
+    ids = {e["event_id"] for e in existing}
+    assert "hotel-1" not in ids           # never adopted
+    assert len(existing) == 10            # only the flight booking's own events
+    assert all(e["event_id"] != "hotel-1" for e in skip)
+
+
 def test_already_tagged_calendar_yields_no_legacy(flights_mod, flights_profile, load_fixture):
     """When events already carry the booking tag (the normal path, bridge skipped),
     nothing is treated as legacy."""

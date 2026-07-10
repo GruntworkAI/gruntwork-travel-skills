@@ -271,22 +271,32 @@ you proceed without a human, and then only within its guardrails: write solely t
 the listed `calendars`, refuse if the set exceeds `max_events_per_run`, skip any
 event in the past when `future_dated_only` is true, and when
 `updates_via_marker_only` is true write only marker-matched updates (never create
-new events). **Deletes are gated harder than creates** (the `delete_guardrail`
-helper encodes this): a removal runs only when `allow_deletes` is true (default
-false), is forbidden entirely when `updates_via_marker_only` is true, and if the
-plan's removals exceed `max_deletes_per_run` the **whole run stops and reports** —
-never a partial write. When deletes are disallowed, still apply the updates and
-creates and surface the skipped removals. If a run would breach a guardrail, stop
+new events). **Deletes are gated harder than creates.** `build_events.py --plan` emits
+the verdict as `delete_guardrail` alongside the plan — **key on its `action` field**
+(don't hand-re-derive it): `abort_run` = write **nothing** (a guardrail breach — check
+this first); `skip_deletes` = apply updates and creates, surface the removals, delete
+nothing; `proceed` = apply all three. This encodes: a removal runs only when
+`allow_deletes` is true (default false), is forbidden entirely when
+`updates_via_marker_only` is true, and if the plan's removals exceed
+`max_deletes_per_run` the whole run aborts — never a partial write. If a run would breach a guardrail, stop
 and report instead of writing.
 
 ### 4. Write, then reconcile (idempotently)
 
-Write programmatically as a loop over the event list, not by hand-issuing calls.
-Hand-transcribing N create calls is how an event silently goes missing or a
-calendar ID gets fat-fingered. For each event, pass the fields from its `write`
-block straight into the connected calendar tool's create call (`startTime`,
-`endTime`, `timeZone`, `summary`, `location`, `description`). Use the exact
-calendar ID resolved in step 0; do not retype it per call. Discover the connected
+**Reconcile first — then write only the difference.** Do not blind-create the event
+set on anything but a brand-new booking. The order is: resolve the booking tag (step
+2a) -> **gather** the booking's existing events -> **diff** -> **propose** -> **execute
+update, then create, then delete last** -> **verify**. Those steps are specified under
+"Idempotency & reconcile-as-a-unit" below; run them as the primary path. A blind
+create-loop over the whole event set is correct only when the gather returns nothing (a
+first write) — otherwise it duplicates every event.
+
+**Write mechanics (for the create/update calls the diff produces).** Issue the writes
+programmatically as a loop, not by hand — hand-transcribing N calls is how an event
+silently goes missing or a calendar ID gets fat-fingered. For each event, pass the
+fields from its `write` block straight into the connected calendar tool's create/update
+call (`startTime`, `endTime`, `timeZone`, `summary`, `location`, `description`). Use the
+exact calendar ID resolved in step 0; do not retype it per call. Discover the connected
 calendar tools at runtime; don't assume specific tool names.
 
 **Reconcile after writing (required, not optional).** When the loop finishes,
@@ -311,12 +321,17 @@ the trip. For each target calendar:
    the booking's existing events **E**, wherever their old dates sit. **E** is also the
    deletion scope: nothing outside this booking is ever a delete candidate.
 2. **Legacy bridge** (only when the tag search is empty and a locator is known). Events
-   written before the booking tag existed won't appear in step 1. Search the calendar
-   body for `Confirmation: {LOCATOR}` to find the booking's legacy flight events, then
-   gather their derived legs by shared marker base (helpers `is_legacy_booking_event`,
-   `gather_legacy_existing`). **Confirm the matches with the user**, and adopt only the
-   skill's own events as **E** — surface any `fromGmail`/foreign match rather than
-   adopting it. Updating an adopted event in step 4 backfills the booking tag onto it.
+   written before the booking tag existed won't appear in step 1. First list the whole
+   forward window (the same range as step 1) — a `Confirmation:` line lives only on
+   flight events, but a flight's derived legs must be gathered too, so
+   `gather_legacy_existing` needs the **full window list**, not just the
+   `Confirmation:`-matching subset. Pass that full list and the locator to
+   `gather_legacy_existing`: it finds the booking's flight events by their `Confirmation:
+   {LOCATOR}` line, then gathers their derived legs by shared marker base, and — via its
+   domain guard — adopts **only this skill's own markers**, so a lodging event that
+   shares the locator string (the Tier-2 case) is never pulled in. **Confirm the matches
+   with the user**; it returns `(existing, skipped)` where `skipped` (`fromGmail`) is
+   surfaced, not adopted. Updating an adopted event in step 4 backfills the booking tag.
 3. **Diff.** Run `build_events.py --plan` with **E** supplied as `existing` (or apply
    the same rule by hand), matching on the full marker:
    - marker in **E** and in the new set → **update in place** (this is how a re-run with

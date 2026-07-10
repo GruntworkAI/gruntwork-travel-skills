@@ -57,6 +57,10 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 
 def slug(s):
+    # NB: distinct from `slugify` below. `slug` builds an UPPERCASE, separator-less,
+    # 24-char marker KEY (e.g. "SALTLAKECITY"); `slugify` builds a lowercase-hyphenated
+    # user-locator slug (e.g. "summer-in-colorado"). Don't cross the wires: the Tier-3
+    # user-named path must use `user_named_locator`/`slugify`, never `slug`.
     return re.sub(r"[^A-Za-z0-9]", "", s or "").upper()[:24]
 
 def lodging_marker(r):
@@ -109,6 +113,14 @@ def normalize_locator(locator):
     resolved by the SKILL.md ladder (user-named slug, hybrid) arrives canonical."""
     return "".join(str(locator).split()).upper()
 
+def canonical_locator(locator):
+    """Canonical form of any resolved locator, so the tag we WRITE matches the tag
+    we later SEARCH. A user-named `u-{slug}` is already canonical; anything else is a
+    record locator and is normalized. Critical for the dominant lodging (Tier-2/3)
+    path, where the locator is caller-supplied via `booking_locator`."""
+    locator = str(locator).strip()
+    return locator if locator.startswith("u-") else normalize_locator(locator)
+
 def booking_tag(domain, locator):
     """Stable, domain-namespaced booking-scope tag (ADR-002 D1 / Resolution A).
     `[ttc:booking:{domain}:{locator}]` groups every event of one booking; the domain
@@ -121,21 +133,31 @@ def slugify(text):
     return re.sub(r"[^a-z0-9]+", "-", str(text).strip().lower()).strip("-")
 
 def user_named_locator(name):
-    """Tier-3 locator from a user-supplied trip name (ADR-002 D3): `u-{slug}`."""
-    return f"u-{slugify(name)}"
+    """Tier-3 locator from a user-supplied trip name (ADR-002 D3): `u-{slug}`. Raises
+    on a name with no slug-able characters — an empty slug would collapse distinct
+    unnamed trips onto the same `u-` tag, defeating collision-safety."""
+    slug_val = slugify(name)
+    if not slug_val:
+        raise ValueError(
+            f"Cannot build a trip locator from {name!r}: no letters or digits to "
+            f"slug. Ask the user for a trip name with alphanumeric characters."
+        )
+    return f"u-{slug_val}"
 
 def resolve_booking_locator(data, reservations):
     """The trip-level locator for the booking tag. An explicit `booking_locator`
     (injected by the SKILL.md ladder for the hybrid/user-named tiers, e.g. a stay
     anchored to the trip's flight PNR) wins; otherwise fall back to the confirmation
     number shared by the reservations (Tier 1). Returns None when no single locator
-    is determinable — the skill then reconciles by per-segment marker only."""
+    is determinable — the skill then reconciles by per-stay marker only."""
     explicit = data.get("booking_locator")
     if explicit:
-        return str(explicit).strip()
-    confs = {r["confirmation"] for r in reservations if r.get("confirmation")}
+        return canonical_locator(explicit)
+    # Normalize BEFORE de-duping, so the same confirmation in different case or
+    # whitespace across reservations doesn't read as two distinct locators.
+    confs = {normalize_locator(r["confirmation"]) for r in reservations if r.get("confirmation")}
     if len(confs) == 1:
-        return normalize_locator(next(iter(confs)))
+        return next(iter(confs))
     return None
 
 def plan_reconcile(new_events, existing):
@@ -158,30 +180,42 @@ def plan_reconcile(new_events, existing):
 def delete_guardrail(plan, auto_approve):
     """Decide how a reconcile plan's deletes may proceed UNATTENDED (ADR-002 D4).
     Interactive runtimes always confirm and ignore this. Returns
-    {"deletes_allowed", "stop", "reasons"}; `stop` aborts the whole write."""
+    {"action", "deletes_allowed", "stop", "reasons"}. Key on `action`:
+    "proceed" | "skip_deletes" | "abort_run" (abort = write nothing). `deletes_allowed`
+    /`stop` are retained for back-compat. `future_dated_only` intentionally does NOT
+    gate deletes — removing a past cancelled event is desired."""
     to_delete = plan.get("to_delete", [])
     if not to_delete:
-        return {"deletes_allowed": True, "stop": False, "reasons": []}
+        return {"action": "proceed", "deletes_allowed": True, "stop": False, "reasons": []}
     if auto_approve.get("updates_via_marker_only"):
-        return {"deletes_allowed": False, "stop": False,
+        return {"action": "skip_deletes", "deletes_allowed": False, "stop": False,
                 "reasons": ["updates_via_marker_only is set: deletes forbidden; "
                             "surface them, let marker-matched updates proceed."]}
     if not auto_approve.get("allow_deletes", False):
-        return {"deletes_allowed": False, "stop": False,
+        return {"action": "skip_deletes", "deletes_allowed": False, "stop": False,
                 "reasons": ["allow_deletes is false (default): deletes not executed "
                             "unattended; surface them for a human."]}
     cap = auto_approve.get("max_deletes_per_run")
     if cap is not None and len(to_delete) > cap:
-        return {"deletes_allowed": False, "stop": True,
+        return {"action": "abort_run", "deletes_allowed": False, "stop": True,
                 "reasons": [f"{len(to_delete)} deletes exceed max_deletes_per_run "
                             f"({cap}): stop and report; write nothing."]}
-    return {"deletes_allowed": True, "stop": False, "reasons": []}
+    return {"action": "proceed", "deletes_allowed": True, "stop": False, "reasons": []}
 
 def base_marker(marker):
     """The lodging marker without any suffix: `[ttc:lodging:CITY:date]:in` ->
     `[ttc:lodging:CITY:date]`. Groups a stay's :stay/:in/:out events."""
     end = marker.find("]")
     return marker[:end + 1] if end != -1 else marker
+
+def owns_marker(marker):
+    """True if `marker` belongs to THIS skill's domain (lodging) — i.e. starts
+    `[ttc:lodging:`. The legacy bridge matches by a `Confirmation:` line, which is not
+    domain-scoped, so without this guard a lodging reconcile could adopt (and then
+    delete-candidate) FLIGHT events. That is the expected Tier-2 path — a lodging stay
+    anchored to the flight's PNR searches for that PNR and finds the flight's events —
+    so this guard is what keeps the two skills' delete scopes disjoint."""
+    return marker.startswith("[ttc:lodging:")
 
 def is_legacy_booking_event(body, locator):
     """True if an event body marks it as part of booking `locator` (a
@@ -204,6 +238,8 @@ def adopt_legacy_events(candidates, locator):
     for ev in candidates:
         if not is_legacy_booking_event(ev.get("body", ""), locator):
             continue
+        if not owns_marker(ev.get("marker", "")):
+            continue  # foreign-domain event (e.g. the flight) sharing the locator
         if ev.get("event_type") == "fromGmail":
             skip.append(ev)
         else:
@@ -218,7 +254,9 @@ def gather_legacy_existing(calendar_events, locator):
     bases = {base_marker(e["marker"]) for e in adopt}
     existing = [
         e for e in calendar_events
-        if base_marker(e["marker"]) in bases and e.get("event_type") != "fromGmail"
+        if owns_marker(e.get("marker", ""))
+        and base_marker(e["marker"]) in bases
+        and e.get("event_type") != "fromGmail"
     ]
     return existing, skip
 
@@ -358,6 +396,10 @@ def main():
     result["profile_used"] = used
     if args.plan:
         result["plan"] = plan_reconcile(result["events"], data.get("existing", []))
+        # Emit the unattended delete verdict alongside the plan so a code-execution
+        # run gets it deterministically instead of re-deriving it from prose.
+        result["delete_guardrail"] = delete_guardrail(
+            result["plan"], profile.get("auto_approve", {}))
     print(json.dumps(result, indent=2, ensure_ascii=False))
 
 

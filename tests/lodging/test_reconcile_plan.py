@@ -83,6 +83,30 @@ def test_cancelled_stay_deletes_all(lodging_mod, lodging_profile, load_fixture):
     assert len(plan["to_delete"]) == 3
 
 
+def test_lodging_bridge_refuses_to_adopt_flight_events(lodging_mod):
+    """The domain guard keeps the lodging legacy bridge from adopting FLIGHT events
+    that share the locator string — the core Tier-2 cross-domain hazard."""
+    calendar = [
+        {"marker": "[ttc:UA5501:2026-08-10:ALX]", "event_id": "flight-1",
+         "body": "Confirmation: TR7XQ2\n[ttc:UA5501:2026-08-10:ALX]"},
+        {"marker": "[ttc:lodging:ASPEN:2026-08-11]:stay", "event_id": "stay-1",
+         "body": "Confirmation: TR7XQ2\n[ttc:lodging:ASPEN:2026-08-11]"},
+    ]
+    existing, skip = lodging_mod.gather_legacy_existing(calendar, "TR7XQ2")
+    ids = {e["event_id"] for e in existing}
+    assert "flight-1" not in ids   # never adopt the flight from a lodging reconcile
+    assert "stay-1" in ids         # only our own lodging event
+
+
+def test_lodging_explicit_locator_is_canonicalized(lodging_mod, lodging_profile, load_fixture):
+    data = copy.deepcopy(load_fixture("lodging/fixtures/hotel_stay.json"))
+    for r in data["reservations"]:
+        r.pop("confirmation", None)
+    data["booking_locator"] = "tr7 xq2"
+    result = lodging_mod.build_events(data, lodging_profile)
+    assert result["booking_tag"] == "[ttc:booking:lodging:TR7XQ2]"
+
+
 def test_plan_cli_emits_reconcile_actions(tmp_path, load_fixture):
     data = copy.deepcopy(load_fixture("lodging/fixtures/hotel_stay.json"))
     data["existing"] = [{"marker": "[ttc:lodging:SALTLAKECITY:2026-07-01]:stay", "event_id": "old-stay"}]

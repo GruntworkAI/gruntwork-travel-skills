@@ -56,3 +56,16 @@ def test_missing_delete_keys_default_to_no_deletes(flights_mod, aa):
     deletes — safe by default."""
     r = flights_mod.delete_guardrail(_plan(1), aa)
     assert r["deletes_allowed"] is False
+
+
+def test_action_field_is_the_authoritative_verdict(flights_mod):
+    """`action` collapses the two booleans into one unambiguous instruction so a
+    model caller can't skip deletes yet still write updates/creates on an abort."""
+    assert flights_mod.delete_guardrail(_plan(0), {})["action"] == "proceed"
+    assert flights_mod.delete_guardrail(_plan(3), {"allow_deletes": False})["action"] == "skip_deletes"
+    assert flights_mod.delete_guardrail(
+        _plan(2), {"allow_deletes": True, "updates_via_marker_only": True})["action"] == "skip_deletes"
+    assert flights_mod.delete_guardrail(
+        _plan(3), {"allow_deletes": True, "max_deletes_per_run": 2})["action"] == "abort_run"
+    assert flights_mod.delete_guardrail(
+        _plan(2), {"allow_deletes": True, "max_deletes_per_run": 2})["action"] == "proceed"
