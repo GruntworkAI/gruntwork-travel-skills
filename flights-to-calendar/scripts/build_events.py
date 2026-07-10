@@ -380,6 +380,42 @@ def build_events(data, profile):
         "booking_tag": tag,
     }
 
+# ---------- reconcile ----------
+
+def plan_reconcile(new_events, existing):
+    """Diff a freshly built event set against the booking's existing calendar
+    events and return the reconcile actions (ADR-002 D2/D4).
+
+    new_events: the `events` list from build_events (each carries a `marker`).
+    existing:   [{"marker": str, "event_id": str}] — events already on the
+                calendar carrying THIS booking's tag (gathered by a domain-scoped
+                booking-tag search, so every entry provably belongs to the booking).
+
+    Returns {"to_update": [...], "to_create": [...], "to_delete": [event_id, ...]}:
+      - to_update: new events whose marker matches an existing event; each is the
+        new event annotated with the matched `event_id` so the caller updates it
+        in place.
+      - to_create: new events with no existing marker match.
+      - to_delete: event_ids of existing events whose marker is absent from the new
+        set — segments that dropped out of the itinerary (a reschedule that changed
+        the marker, or a cancellation). Because `existing` is booking-scoped, a
+        delete candidate is provably an event of this booking, never a foreign one.
+
+    A deleted flight takes its derived legs with it automatically: their markers
+    (`<flight>:to`, `:apt`, ...) are equally absent from the new set.
+    """
+    existing_by_marker = {e["marker"]: e["event_id"] for e in existing}
+    new_markers = {e["marker"] for e in new_events}
+    to_update, to_create = [], []
+    for ev in new_events:
+        match = existing_by_marker.get(ev["marker"])
+        if match is not None:
+            to_update.append({**ev, "event_id": match})
+        else:
+            to_create.append(ev)
+    to_delete = [e["event_id"] for e in existing if e["marker"] not in new_markers]
+    return {"to_update": to_update, "to_create": to_create, "to_delete": to_delete}
+
 # ---------- config ----------
 
 def load_profile(config_path, profile_name, skill="flights"):
@@ -419,6 +455,11 @@ def main():
     ap.add_argument("--input", help="Path to itinerary JSON (default: stdin)")
     ap.add_argument("--config", default=str(default_config), help="Path to config.json")
     ap.add_argument("--profile", help="Config profile name (overrides active_profile)")
+    ap.add_argument("--plan", action="store_true",
+                    help="Reconcile mode: also diff the built events against the "
+                         "`existing` calendar events in the input (a list of "
+                         "{marker, event_id} gathered by a booking-tag search) and "
+                         "emit update/create/delete actions under `plan`.")
     args = ap.parse_args()
 
     raw = Path(args.input).read_text() if args.input else sys.stdin.read()
@@ -429,6 +470,8 @@ def main():
 
     result = build_events(data, profile)
     result["profile_used"] = used
+    if args.plan:
+        result["plan"] = plan_reconcile(result["events"], data.get("existing", []))
     print(json.dumps(result, indent=2, ensure_ascii=False))
 
 if __name__ == "__main__":
