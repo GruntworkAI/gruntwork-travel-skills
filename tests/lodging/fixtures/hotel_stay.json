@@ -1,0 +1,14 @@
+{
+  "_comment": "A timed hotel stay (3 events: all-day span + check-in + check-out) with a confirmation number. Represents a stay with its own record locator (Tier 1).",
+  "reservations": [
+    {
+      "name": "Hilton Downtown SLC",
+      "city": "Salt Lake City",
+      "tz": "America/Denver",
+      "checkin_date": "2026-08-11",
+      "checkout_date": "2026-08-15",
+      "timed": true,
+      "confirmation": "HIL789"
+    }
+  ]
+}

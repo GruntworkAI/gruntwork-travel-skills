@@ -149,6 +149,20 @@ Stay title is `{City} — {detail}` (scannable). Check-in/out titles carry the
 place name. Location is the address (or city). Body carries the confirmation
 number, loyalty, address, and the marker.
 
+**Two identity tokens, one purpose each** (same model as the flights skill). Every
+event body carries two hidden `[ttc:...]` tokens:
+- the **per-stay marker** `[ttc:lodging:{CITY_KEY}:{CHECKIN_DATE}]` (+ suffix `:stay`,
+  `:in`, `:out`) — the within-trip match key: what changed.
+- the **booking tag** `[ttc:booking:lodging:{LOCATOR}]` — the trip grouping key. The
+  `lodging` domain namespaces it so a flight reconcile never matches a lodging event
+  even when they share a root locator. `{LOCATOR}` is the reservation/confirmation
+  number (normalized), or a locator resolved by the step-4 ladder (hybrid `{ROOT_PNR}`
+  when the stay is anchored to the trip's flight, or user-named `u-{slug}`). It is
+  additive to the marker and lets a changed or cancelled stay reconcile *as a unit*
+  (step 4). No single locator determinable (no confirmation, or conflicting ones) →
+  no tag, and the skill reconciles by per-stay marker only. `build_lodging_events.py`
+  emits the tag it used as `booking_tag`.
+
 ## Known limitations and planned work
 
 - **Lodging only by design** (ground transport belongs to `flights-to-calendar`).

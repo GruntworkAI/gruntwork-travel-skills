@@ -51,6 +51,16 @@ def flights_profile():
 
 
 @pytest.fixture
+def lodging_profile():
+    """Flattened shared+lodging profile mirroring config.example.json defaults."""
+    return {
+        "default_targets": ["personal"],
+        "default_checkin_time": "16:00",
+        "default_checkout_time": "11:00",
+    }
+
+
+@pytest.fixture
 def load_fixture():
     def _load(rel):
         return json.loads((REPO_ROOT / "tests" / rel).read_text())

@@ -98,12 +98,139 @@ def build_body(r, marker):
     lines.append(marker)
     return "\n".join(lines)
 
+# ---------- booking identity + reconcile ----------
+# Mirrored from the flights skill (ADR-002 D6: no shared core/ until the third
+# skill; each SKILL.md stands alone). Domain here is "lodging"; the record locator
+# is the reservation/confirmation number.
+
+def normalize_locator(locator):
+    """Canonicalize a raw confirmation number for the booking tag: strip all
+    whitespace and uppercase. Applied to auto-derived confirmations; a locator
+    resolved by the SKILL.md ladder (user-named slug, hybrid) arrives canonical."""
+    return "".join(str(locator).split()).upper()
+
+def booking_tag(domain, locator):
+    """Stable, domain-namespaced booking-scope tag (ADR-002 D1 / Resolution A).
+    `[ttc:booking:{domain}:{locator}]` groups every event of one booking; the domain
+    segment partitions each skill's reconcile search so a flight and a lodging
+    booking that share a root locator never collide. Bracket-terminated."""
+    return f"[ttc:booking:{domain}:{locator}]"
+
+def slugify(text):
+    """Lowercase ASCII slug for a user-named trip locator."""
+    return re.sub(r"[^a-z0-9]+", "-", str(text).strip().lower()).strip("-")
+
+def user_named_locator(name):
+    """Tier-3 locator from a user-supplied trip name (ADR-002 D3): `u-{slug}`."""
+    return f"u-{slugify(name)}"
+
+def resolve_booking_locator(data, reservations):
+    """The trip-level locator for the booking tag. An explicit `booking_locator`
+    (injected by the SKILL.md ladder for the hybrid/user-named tiers, e.g. a stay
+    anchored to the trip's flight PNR) wins; otherwise fall back to the confirmation
+    number shared by the reservations (Tier 1). Returns None when no single locator
+    is determinable — the skill then reconciles by per-segment marker only."""
+    explicit = data.get("booking_locator")
+    if explicit:
+        return str(explicit).strip()
+    confs = {r["confirmation"] for r in reservations if r.get("confirmation")}
+    if len(confs) == 1:
+        return normalize_locator(next(iter(confs)))
+    return None
+
+def plan_reconcile(new_events, existing):
+    """Diff a freshly built event set against the booking's existing calendar events
+    and return {"to_update", "to_create", "to_delete"} (ADR-002 D2/D4). `existing` is
+    [{"marker", "event_id"}] gathered by a domain-scoped booking-tag search, so a
+    delete candidate is provably an event of this booking that dropped out."""
+    existing_by_marker = {e["marker"]: e["event_id"] for e in existing}
+    new_markers = {e["marker"] for e in new_events}
+    to_update, to_create = [], []
+    for ev in new_events:
+        match = existing_by_marker.get(ev["marker"])
+        if match is not None:
+            to_update.append({**ev, "event_id": match})
+        else:
+            to_create.append(ev)
+    to_delete = [e["event_id"] for e in existing if e["marker"] not in new_markers]
+    return {"to_update": to_update, "to_create": to_create, "to_delete": to_delete}
+
+def delete_guardrail(plan, auto_approve):
+    """Decide how a reconcile plan's deletes may proceed UNATTENDED (ADR-002 D4).
+    Interactive runtimes always confirm and ignore this. Returns
+    {"deletes_allowed", "stop", "reasons"}; `stop` aborts the whole write."""
+    to_delete = plan.get("to_delete", [])
+    if not to_delete:
+        return {"deletes_allowed": True, "stop": False, "reasons": []}
+    if auto_approve.get("updates_via_marker_only"):
+        return {"deletes_allowed": False, "stop": False,
+                "reasons": ["updates_via_marker_only is set: deletes forbidden; "
+                            "surface them, let marker-matched updates proceed."]}
+    if not auto_approve.get("allow_deletes", False):
+        return {"deletes_allowed": False, "stop": False,
+                "reasons": ["allow_deletes is false (default): deletes not executed "
+                            "unattended; surface them for a human."]}
+    cap = auto_approve.get("max_deletes_per_run")
+    if cap is not None and len(to_delete) > cap:
+        return {"deletes_allowed": False, "stop": True,
+                "reasons": [f"{len(to_delete)} deletes exceed max_deletes_per_run "
+                            f"({cap}): stop and report; write nothing."]}
+    return {"deletes_allowed": True, "stop": False, "reasons": []}
+
+def base_marker(marker):
+    """The lodging marker without any suffix: `[ttc:lodging:CITY:date]:in` ->
+    `[ttc:lodging:CITY:date]`. Groups a stay's :stay/:in/:out events."""
+    end = marker.find("]")
+    return marker[:end + 1] if end != -1 else marker
+
+def is_legacy_booking_event(body, locator):
+    """True if an event body marks it as part of booking `locator` (a
+    `Confirmation: {locator}` line) but predates the booking tag. Match is
+    normalization-insensitive (case + whitespace)."""
+    if "[ttc:booking:" in body:
+        return False
+    want = normalize_locator(locator)
+    for line in body.splitlines():
+        if line.lower().startswith("confirmation:"):
+            if normalize_locator(line.split(":", 1)[1]) == want:
+                return True
+    return False
+
+def adopt_legacy_events(candidates, locator):
+    """Split PNR/confirmation-in-body matches into (adopt, skip): adopt = the skill's
+    own legacy events for this booking; skip = foreign (`event_type == 'fromGmail'`)
+    matches to surface for confirmation rather than auto-adopt."""
+    adopt, skip = [], []
+    for ev in candidates:
+        if not is_legacy_booking_event(ev.get("body", ""), locator):
+            continue
+        if ev.get("event_type") == "fromGmail":
+            skip.append(ev)
+        else:
+            adopt.append(ev)
+    return adopt, skip
+
+def gather_legacy_existing(calendar_events, locator):
+    """Reconstruct a booking's existing-event set when no booking tag is present yet.
+    For lodging every event body already carries the confirmation, so the base-marker
+    gather mainly guards against partial matches. Returns (existing, skipped)."""
+    adopt, skip = adopt_legacy_events(calendar_events, locator)
+    bases = {base_marker(e["marker"]) for e in adopt}
+    existing = [
+        e for e in calendar_events
+        if base_marker(e["marker"]) in bases and e.get("event_type") != "fromGmail"
+    ]
+    return existing, skip
+
 
 def build_events(data, profile):
     reservations = data["reservations"]
     targets = profile["default_targets"]
     default_in = profile.get("default_checkin_time", "16:00")
     default_out = profile.get("default_checkout_time", "11:00")
+
+    booking_locator = resolve_booking_locator(data, reservations)
+    tag = booking_tag("lodging", booking_locator) if booking_locator else None
 
     events, needs_input, warnings, markers = [], [], [], []
 
@@ -118,6 +245,8 @@ def build_events(data, profile):
         if co_date < ci_date:
             warnings.append(f"{title}: check-out date {co_date} is before check-in {ci_date}.")
         body = build_body(r, marker)
+        if tag:
+            body = body + "\n" + tag
 
         # 1. All-day span (always). Exclusive end = check-out + 1.
         events.append({
@@ -179,6 +308,7 @@ def build_events(data, profile):
         "warnings": warnings,
         "expected_count": len(events),
         "markers": markers,
+        "booking_tag": tag,
     }
 
 
@@ -213,6 +343,11 @@ def main():
     ap.add_argument("--input", help="Path to reservation JSON (default: stdin)")
     ap.add_argument("--config", default=str(default_config), help="Path to config.json")
     ap.add_argument("--profile", help="Config profile name (overrides active_profile)")
+    ap.add_argument("--plan", action="store_true",
+                    help="Reconcile mode: also diff the built events against the "
+                         "`existing` calendar events in the input (a list of "
+                         "{marker, event_id} from a booking-tag search) and emit "
+                         "update/create/delete actions under `plan`.")
     args = ap.parse_args()
 
     raw = Path(args.input).read_text() if args.input else sys.stdin.read()
@@ -221,6 +356,8 @@ def main():
     profile, used = load_profile(args.config, profile_name)
     result = build_events(data, profile)
     result["profile_used"] = used
+    if args.plan:
+        result["plan"] = plan_reconcile(result["events"], data.get("existing", []))
     print(json.dumps(result, indent=2, ensure_ascii=False))
 
 
