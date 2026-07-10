@@ -250,6 +250,19 @@ hotel/origin location (the script's `needs_input`), and the ground assumptions
 (Uber, ride durations, home/hotel origin). Ask the user to confirm or correct,
 then proceed.
 
+**When this changes an existing trip.** If step 4 finds events already on the
+calendar for this booking's tag (a changed confirmation, a cancellation), present the
+change as three labelled sections instead of a flat list, so the user sees exactly
+what moves:
+- **Updating (N)** — the flight is unchanged; only details shift (retime, gate,
+  ground-leg fill).
+- **Adding (N)** — new or rebooked segments.
+- **Removing (N)** — segments that are gone (rescheduled onto a new marker, or
+  cancelled). Show each with its title **and a one-line reason** ("flight moved to
+  Aug 16", "segment cancelled"). Never remove an event without showing what and why.
+
+Confirm before writing **or deleting**.
+
 **Unattended runtimes (OpenClaw / ZeroClaw).** When there is no human to confirm,
 this gate is governed by `shared.auto_approve` in config. If it is absent or
 `enabled` is false (the default, and always the case in Desktop / Claude Code),
@@ -258,7 +271,13 @@ you proceed without a human, and then only within its guardrails: write solely t
 the listed `calendars`, refuse if the set exceeds `max_events_per_run`, skip any
 event in the past when `future_dated_only` is true, and when
 `updates_via_marker_only` is true write only marker-matched updates (never create
-new events). If a run would breach a guardrail, stop and report instead of writing.
+new events). **Deletes are gated harder than creates** (the `delete_guardrail`
+helper encodes this): a removal runs only when `allow_deletes` is true (default
+false), is forbidden entirely when `updates_via_marker_only` is true, and if the
+plan's removals exceed `max_deletes_per_run` the **whole run stops and reports** —
+never a partial write. When deletes are disallowed, still apply the updates and
+creates and surface the skipped removals. If a run would breach a guardrail, stop
+and report instead of writing.
 
 ### 4. Write, then reconcile (idempotently)
 
@@ -278,17 +297,46 @@ matches `expected_count`. Report any missing (re-create them) or duplicated
 step is the only thing standing between a dropped call and a quietly half-booked
 trip.
 
-**Idempotency.** Re-running on the same itinerary must update, not duplicate.
-Every event carries a stable marker in its body:
-- Flight: `[ttc:{AIRLINE}{FLIGHT#}:{DEPART_DATE_LOCAL}:{ORIGIN}]` (e.g.
-  `[ttc:UA123:2026-07-04:SFO]`).
-- Derived events reuse the parent flight's marker plus a suffix: `:to`, `:apt`,
-  `:layover`, `:curb`, `:from`.
+**Idempotency & reconcile-as-a-unit.** Re-running must update in place, not
+duplicate — and a *changed* booking must reconcile as a whole (swap out what moved,
+remove what's gone), never leave stale events behind. Two body tokens drive this (see
+the metadata convention): the per-segment **marker**
+`[ttc:{AIRLINE}{FLIGHT#}:{DEPART_DATE_LOCAL}:{ORIGIN}]` (+ suffix on derived events) is
+the within-trip match key; the **booking tag** `[ttc:booking:flight:{LOCATOR}]` groups
+the trip. For each target calendar:
 
-Before creating an event, search the target calendar around the flight's date
-for that exact marker. If found, **update in place** (this is how a later re-run
-with a now-known hotel corrects the placeholder ground legs); if not, **create**.
-Do this per target calendar. Never delete events in a normal run.
+1. **Gather the booking.** Search the calendar for the full booking tag
+   `[ttc:booking:flight:{LOCATOR}]` — include the closing `]`, match by `contains` —
+   over a wide forward window (roughly today−2d … latest new event +400d). The hits are
+   the booking's existing events **E**, wherever their old dates sit. **E** is also the
+   deletion scope: nothing outside this booking is ever a delete candidate.
+2. **Legacy bridge** (only when the tag search is empty and a locator is known). Events
+   written before the booking tag existed won't appear in step 1. Search the calendar
+   body for `Confirmation: {LOCATOR}` to find the booking's legacy flight events, then
+   gather their derived legs by shared marker base (helpers `is_legacy_booking_event`,
+   `gather_legacy_existing`). **Confirm the matches with the user**, and adopt only the
+   skill's own events as **E** — surface any `fromGmail`/foreign match rather than
+   adopting it. Updating an adopted event in step 4 backfills the booking tag onto it.
+3. **Diff.** Run `build_events.py --plan` with **E** supplied as `existing` (or apply
+   the same rule by hand), matching on the full marker:
+   - marker in **E** and in the new set → **update in place** (this is how a re-run with
+     a now-known hotel corrects the placeholder ground legs);
+   - new only → **create**;
+   - in **E** only → **delete candidate** — a segment rescheduled onto a new marker or
+     cancelled. A removed flight takes its derived legs with it (their markers are
+     equally absent).
+4. **Propose** the update/add/remove sections (step 3), then execute in this order:
+   **update, then create, then delete last.** Delete-last means a mid-run failure leaves
+   recoverable duplicates, never a hole (a removed flight with no replacement). Delete
+   only events in the plan's `to_delete` — each provably carries this booking's tag (or
+   was a user-confirmed legacy adopt) and dropped out of the itinerary. Never delete a
+   `fromGmail`/foreign event.
+
+A first-time or unchanged run still just works: an empty **E** makes everything a
+create; an identical itinerary makes everything an update; deletes only appear when a
+segment actually left the booking. When no booking tag could be written (no PNR,
+conflicting PNRs, or the user declined naming — see step 2a), fall back to per-segment
+marker idempotency only: update-matched, create-new, and **no auto-delete**.
 
 ## Metadata convention (v0.7; may evolve)
 

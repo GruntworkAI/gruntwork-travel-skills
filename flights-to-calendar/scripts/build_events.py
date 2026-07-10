@@ -427,6 +427,39 @@ def plan_reconcile(new_events, existing):
     to_delete = [e["event_id"] for e in existing if e["marker"] not in new_markers]
     return {"to_update": to_update, "to_create": to_create, "to_delete": to_delete}
 
+def delete_guardrail(plan, auto_approve):
+    """Decide how a reconcile plan's deletes may proceed in an UNATTENDED run
+    (ADR-002 D4 delete guardrails). Interactive runtimes always confirm and ignore
+    this. Deletes are gated harder than creates:
+
+      - no deletes in the plan            -> allowed, no stop;
+      - `updates_via_marker_only` is set  -> deletes forbidden (updates/creates still
+                                             flow per the existing marker-only rule);
+      - `allow_deletes` is false (default)-> deletes not executed, surfaced for a human;
+      - deletes exceed `max_deletes_per_run` -> STOP the whole run and report
+                                                (write nothing — never silently truncate);
+      - otherwise                         -> deletes allowed.
+
+    Returns {"deletes_allowed": bool, "stop": bool, "reasons": [str, ...]}. `stop`
+    means abort the entire write, not just the deletes."""
+    to_delete = plan.get("to_delete", [])
+    if not to_delete:
+        return {"deletes_allowed": True, "stop": False, "reasons": []}
+    if auto_approve.get("updates_via_marker_only"):
+        return {"deletes_allowed": False, "stop": False,
+                "reasons": ["updates_via_marker_only is set: deletes forbidden; "
+                            "surface them, let marker-matched updates proceed."]}
+    if not auto_approve.get("allow_deletes", False):
+        return {"deletes_allowed": False, "stop": False,
+                "reasons": ["allow_deletes is false (default): deletes not executed "
+                            "unattended; surface them for a human."]}
+    cap = auto_approve.get("max_deletes_per_run")
+    if cap is not None and len(to_delete) > cap:
+        return {"deletes_allowed": False, "stop": True,
+                "reasons": [f"{len(to_delete)} deletes exceed max_deletes_per_run "
+                            f"({cap}): stop and report; write nothing."]}
+    return {"deletes_allowed": True, "stop": False, "reasons": []}
+
 # ---------- legacy bridge (events written before the booking tag existed) ----------
 
 def base_marker(marker):
