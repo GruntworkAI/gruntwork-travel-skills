@@ -427,6 +427,60 @@ def plan_reconcile(new_events, existing):
     to_delete = [e["event_id"] for e in existing if e["marker"] not in new_markers]
     return {"to_update": to_update, "to_create": to_create, "to_delete": to_delete}
 
+# ---------- legacy bridge (events written before the booking tag existed) ----------
+
+def base_marker(marker):
+    """The flight marker without any derived-event suffix:
+    `[ttc:UA5:2026-08-10:LAX]:to` -> `[ttc:UA5:2026-08-10:LAX]`. A bare flight
+    marker is returned unchanged. Used to gather a flight's derived legs, which
+    share its base but carry no PNR to match on directly."""
+    end = marker.find("]")
+    return marker[:end + 1] if end != -1 else marker
+
+def is_legacy_booking_event(body, locator):
+    """True if a calendar event body marks it as part of booking `locator` — it
+    carries a `Confirmation: {locator}` line — but predates the booking tag (no
+    `[ttc:booking:` token). Confirmation match is normalization-insensitive (case +
+    whitespace), since legacy bodies store the PNR exactly as the user pasted it."""
+    if "[ttc:booking:" in body:
+        return False
+    want = normalize_locator(locator)
+    for line in body.splitlines():
+        if line.lower().startswith("confirmation:"):
+            if normalize_locator(line.split(":", 1)[1]) == want:
+                return True
+    return False
+
+def adopt_legacy_events(candidates, locator):
+    """From calendar events found by a PNR-in-body search, split into (adopt, skip):
+    adopt = the skill's own legacy events for this booking (safe to reconcile);
+    skip  = matches that are foreign (`event_type == 'fromGmail'`) or otherwise not
+            ours, to be surfaced for user confirmation rather than auto-adopted."""
+    adopt, skip = [], []
+    for ev in candidates:
+        if not is_legacy_booking_event(ev.get("body", ""), locator):
+            continue
+        if ev.get("event_type") == "fromGmail":
+            skip.append(ev)
+        else:
+            adopt.append(ev)
+    return adopt, skip
+
+def gather_legacy_existing(calendar_events, locator):
+    """Reconstruct a booking's existing-event set for reconcile when no booking tag
+    is present yet (legacy events). Finds the booking's flight events by PNR-in-body,
+    then gathers their derived legs by shared marker base — so a total rebooking
+    deletes the old ground/airport legs too, not just the flights. Returns
+    (existing, skipped): existing feeds plan_reconcile (the to_update path backfills
+    the booking tag on matched events); skipped are foreign matches to surface."""
+    adopt, skip = adopt_legacy_events(calendar_events, locator)
+    flight_bases = {base_marker(e["marker"]) for e in adopt}
+    existing = [
+        e for e in calendar_events
+        if base_marker(e["marker"]) in flight_bases and e.get("event_type") != "fromGmail"
+    ]
+    return existing, skip
+
 # ---------- config ----------
 
 def load_profile(config_path, profile_name, skill="flights"):
