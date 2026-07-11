@@ -1,0 +1,9 @@
+# Dev-only test harness config for gruntwork-travel-skills.
+# NOT shipped in the installer zip — scripts/package.sh uses an explicit allowlist
+# (README, LICENSE, config.example.json, core/, the two skill dirs) and never
+# copies this file or tests/.
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# importlib mode lets same-named test files coexist across tests/flights and
+# tests/lodging (e.g. test_reconcile_plan.py in each) without __init__.py.
+addopts = "-q --import-mode=importlib"

@@ -43,6 +43,7 @@ Each event: title, location, body, start{dateTime,timeZone}, end{dateTime,timeZo
 
 import argparse
 import json
+import re
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -142,6 +143,76 @@ def build_body(seg, marker):
         lines.append(f"Loyalty: {seg['loyalty']}")
     lines.append(marker)
     return "\n".join(lines)
+
+def normalize_locator(locator):
+    """Canonicalize a raw record locator (PNR) for the booking tag: strip all
+    whitespace and uppercase. Applied to auto-derived PNRs; a locator resolved
+    by the SKILL.md ladder (user-named slug, hybrid) arrives already canonical."""
+    return "".join(str(locator).split()).upper()
+
+def canonical_locator(locator):
+    """Canonical form of any resolved locator, so the tag we WRITE matches the tag
+    we later SEARCH. A user-named `u-{slug}` is already canonical (lowercased by
+    slugify); anything else is a record locator and is normalized (uppercase,
+    whitespace-stripped). Without this, a caller-supplied `booking_locator` in mixed
+    case would be tagged verbatim but searched normalized, silently breaking the
+    reconcile-as-a-unit lookup on the next run."""
+    locator = str(locator).strip()
+    return locator if locator.startswith("u-") else normalize_locator(locator)
+
+def booking_tag(domain, locator):
+    """Stable, domain-namespaced booking-scope tag (ADR-002 D1 / Resolution A).
+
+    `[ttc:booking:{domain}:{locator}]` groups every event of one booking. The
+    domain segment (`flight`, `lodging`, ...) partitions each skill's reconcile
+    search by construction, so two bookings sharing a root locator never collide.
+    It is additive to — never a replacement for — the per-segment marker, and is
+    bracket-terminated so a `contains` search can't prefix-match a longer locator."""
+    return f"[ttc:booking:{domain}:{locator}]"
+
+def slugify(text):
+    """Lowercase ASCII slug for a user-named trip locator: runs of non-alphanumeric
+    characters collapse to a single hyphen; leading/trailing hyphens are trimmed."""
+    return re.sub(r"[^a-z0-9]+", "-", str(text).strip().lower()).strip("-")
+
+def user_named_locator(name):
+    """Tier-3 locator from a user-supplied trip name (ADR-002 D3): `u-{slug}`. The
+    `u-` prefix keeps user-named locators from colliding with real record locators.
+    Raises on a name with no slug-able characters — an empty slug would collapse
+    distinct unnamed trips onto the same `u-` tag, defeating collision-safety."""
+    slug = slugify(name)
+    if not slug:
+        raise ValueError(
+            f"Cannot build a trip locator from {name!r}: no letters or digits to "
+            f"slug. Ask the user for a trip name with alphanumeric characters."
+        )
+    return f"u-{slug}"
+
+def resolve_booking_locator(data, segments):
+    """The trip-level locator for the booking tag. An explicit `booking_locator`
+    (injected by the SKILL.md locator ladder for the hybrid/user-named tiers) wins;
+    otherwise fall back to the PNR shared by the segments (Tier 1). Returns None
+    when no single locator is determinable — the skill then reconciles by
+    per-segment marker only (no booking-scoped grouping or deletes)."""
+    explicit = data.get("booking_locator")
+    if explicit:
+        return canonical_locator(explicit)
+    # Normalize BEFORE de-duping, so the same PNR written in different case or
+    # whitespace across segments doesn't read as two distinct locators (which would
+    # wrongly return None and drop the booking tag).
+    pnrs = {normalize_locator(s["pnr"]) for s in segments if s.get("pnr")}
+    if len(pnrs) == 1:
+        return next(iter(pnrs))
+    return None
+
+def attach_booking_tag(events, tag):
+    """Append the booking tag to every event body (flights and derived legs), so
+    the whole booking is reconcilable as a unit. No-op when there is no tag."""
+    if not tag:
+        return events
+    for e in events:
+        e["body"] = e["body"] + "\n" + tag
+    return events
 
 # ---------- segmentation ----------
 
@@ -327,6 +398,9 @@ def build_events(data, profile):
             "is_last_journey": is_last_journey,
         })
 
+    booking_locator = resolve_booking_locator(data, segs)
+    tag = booking_tag("flight", booking_locator) if booking_locator else None
+    attach_booking_tag(events, tag)
     attach_write_fields(events)
     return {
         "events": events,
@@ -335,7 +409,152 @@ def build_events(data, profile):
         "warnings": warnings,
         "expected_count": len(events),
         "markers": [e["marker"] for e in events],
+        "booking_tag": tag,
     }
+
+# ---------- reconcile ----------
+
+def plan_reconcile(new_events, existing):
+    """Diff a freshly built event set against the booking's existing calendar
+    events and return the reconcile actions (ADR-002 D2/D4).
+
+    new_events: the `events` list from build_events (each carries a `marker`).
+    existing:   [{"marker": str, "event_id": str}] — events already on the
+                calendar carrying THIS booking's tag (gathered by a domain-scoped
+                booking-tag search, so every entry provably belongs to the booking).
+
+    Returns {"to_update": [...], "to_create": [...], "to_delete": [event_id, ...]}:
+      - to_update: new events whose marker matches an existing event; each is the
+        new event annotated with the matched `event_id` so the caller updates it
+        in place.
+      - to_create: new events with no existing marker match.
+      - to_delete: event_ids of existing events whose marker is absent from the new
+        set — segments that dropped out of the itinerary (a reschedule that changed
+        the marker, or a cancellation). Because `existing` is booking-scoped, a
+        delete candidate is provably an event of this booking, never a foreign one.
+
+    A deleted flight takes its derived legs with it automatically: their markers
+    (`<flight>:to`, `:apt`, ...) are equally absent from the new set.
+    """
+    existing_by_marker = {e["marker"]: e["event_id"] for e in existing}
+    new_markers = {e["marker"] for e in new_events}
+    to_update, to_create = [], []
+    for ev in new_events:
+        match = existing_by_marker.get(ev["marker"])
+        if match is not None:
+            to_update.append({**ev, "event_id": match})
+        else:
+            to_create.append(ev)
+    to_delete = [e["event_id"] for e in existing if e["marker"] not in new_markers]
+    return {"to_update": to_update, "to_create": to_create, "to_delete": to_delete}
+
+def delete_guardrail(plan, auto_approve):
+    """Decide how a reconcile plan's deletes may proceed in an UNATTENDED run
+    (ADR-002 D4 delete guardrails). Interactive runtimes always confirm and ignore
+    this. Deletes are gated harder than creates:
+
+      - no deletes in the plan            -> allowed, no stop;
+      - `updates_via_marker_only` is set  -> deletes forbidden (updates/creates still
+                                             flow per the existing marker-only rule);
+      - `allow_deletes` is false (default)-> deletes not executed, surfaced for a human;
+      - deletes exceed `max_deletes_per_run` -> STOP the whole run and report
+                                                (write nothing — never silently truncate);
+      - otherwise                         -> deletes allowed.
+
+    Returns {"action", "deletes_allowed", "stop", "reasons"}. Key on `action` — a
+    single authoritative verdict so a model caller can't act on half the contract:
+      - "proceed"      -> apply updates, creates, and deletes;
+      - "skip_deletes" -> apply updates and creates, surface the removals, delete nothing;
+      - "abort_run"    -> write NOTHING (guardrail breach). `stop` mirrors this.
+    `deletes_allowed`/`stop` are retained for back-compat. Note: `future_dated_only`
+    intentionally does NOT gate deletes — removing a past cancelled event is desired."""
+    to_delete = plan.get("to_delete", [])
+    if not to_delete:
+        return {"action": "proceed", "deletes_allowed": True, "stop": False, "reasons": []}
+    if auto_approve.get("updates_via_marker_only"):
+        return {"action": "skip_deletes", "deletes_allowed": False, "stop": False,
+                "reasons": ["updates_via_marker_only is set: deletes forbidden; "
+                            "surface them, let marker-matched updates proceed."]}
+    if not auto_approve.get("allow_deletes", False):
+        return {"action": "skip_deletes", "deletes_allowed": False, "stop": False,
+                "reasons": ["allow_deletes is false (default): deletes not executed "
+                            "unattended; surface them for a human."]}
+    cap = auto_approve.get("max_deletes_per_run")
+    if cap is not None and len(to_delete) > cap:
+        return {"action": "abort_run", "deletes_allowed": False, "stop": True,
+                "reasons": [f"{len(to_delete)} deletes exceed max_deletes_per_run "
+                            f"({cap}): stop and report; write nothing."]}
+    return {"action": "proceed", "deletes_allowed": True, "stop": False, "reasons": []}
+
+# ---------- legacy bridge (events written before the booking tag existed) ----------
+
+def base_marker(marker):
+    """The flight marker without any derived-event suffix:
+    `[ttc:UA5:2026-08-10:LAX]:to` -> `[ttc:UA5:2026-08-10:LAX]`. A bare flight
+    marker is returned unchanged. Used to gather a flight's derived legs, which
+    share its base but carry no PNR to match on directly."""
+    end = marker.find("]")
+    return marker[:end + 1] if end != -1 else marker
+
+def owns_marker(marker):
+    """True if `marker` belongs to THIS skill's domain (flights). A flight marker is
+    `[ttc:{AIRLINE}{FLIGHT#}:...]`; another domain's is `[ttc:lodging:...]` (or a
+    `[ttc:booking:...]` tag line). The legacy bridge matches events by a
+    `Confirmation:` line, which is NOT domain-scoped — so without this guard a flight
+    reconcile could adopt (and then delete-candidate) a lodging event that shares the
+    locator string. This is not hypothetical: a Tier-2 lodging stay deliberately reuses
+    the flight's PNR, so its bodies carry the same confirmation. Restores the
+    cross-domain disjointness the tag search has by construction."""
+    return marker.startswith("[ttc:") and not (
+        marker.startswith("[ttc:lodging:") or marker.startswith("[ttc:booking:"))
+
+def is_legacy_booking_event(body, locator):
+    """True if a calendar event body marks it as part of booking `locator` — it
+    carries a `Confirmation: {locator}` line — but predates the booking tag (no
+    `[ttc:booking:` token). Confirmation match is normalization-insensitive (case +
+    whitespace), since legacy bodies store the PNR exactly as the user pasted it."""
+    if "[ttc:booking:" in body:
+        return False
+    want = normalize_locator(locator)
+    for line in body.splitlines():
+        if line.lower().startswith("confirmation:"):
+            if normalize_locator(line.split(":", 1)[1]) == want:
+                return True
+    return False
+
+def adopt_legacy_events(candidates, locator):
+    """From calendar events found by a PNR-in-body search, split into (adopt, skip):
+    adopt = the skill's own legacy events for this booking (safe to reconcile);
+    skip  = matches that are foreign (`event_type == 'fromGmail'`) or otherwise not
+            ours, to be surfaced for user confirmation rather than auto-adopted."""
+    adopt, skip = [], []
+    for ev in candidates:
+        if not is_legacy_booking_event(ev.get("body", ""), locator):
+            continue
+        if not owns_marker(ev.get("marker", "")):
+            continue  # foreign-domain event sharing the locator string; never ours
+        if ev.get("event_type") == "fromGmail":
+            skip.append(ev)
+        else:
+            adopt.append(ev)
+    return adopt, skip
+
+def gather_legacy_existing(calendar_events, locator):
+    """Reconstruct a booking's existing-event set for reconcile when no booking tag
+    is present yet (legacy events). Finds the booking's flight events by PNR-in-body,
+    then gathers their derived legs by shared marker base — so a total rebooking
+    deletes the old ground/airport legs too, not just the flights. Returns
+    (existing, skipped): existing feeds plan_reconcile (the to_update path backfills
+    the booking tag on matched events); skipped are foreign matches to surface."""
+    adopt, skip = adopt_legacy_events(calendar_events, locator)
+    flight_bases = {base_marker(e["marker"]) for e in adopt}
+    existing = [
+        e for e in calendar_events
+        if owns_marker(e.get("marker", ""))
+        and base_marker(e["marker"]) in flight_bases
+        and e.get("event_type") != "fromGmail"
+    ]
+    return existing, skip
 
 # ---------- config ----------
 
@@ -376,6 +595,11 @@ def main():
     ap.add_argument("--input", help="Path to itinerary JSON (default: stdin)")
     ap.add_argument("--config", default=str(default_config), help="Path to config.json")
     ap.add_argument("--profile", help="Config profile name (overrides active_profile)")
+    ap.add_argument("--plan", action="store_true",
+                    help="Reconcile mode: also diff the built events against the "
+                         "`existing` calendar events in the input (a list of "
+                         "{marker, event_id} gathered by a booking-tag search) and "
+                         "emit update/create/delete actions under `plan`.")
     args = ap.parse_args()
 
     raw = Path(args.input).read_text() if args.input else sys.stdin.read()
@@ -386,6 +610,12 @@ def main():
 
     result = build_events(data, profile)
     result["profile_used"] = used
+    if args.plan:
+        result["plan"] = plan_reconcile(result["events"], data.get("existing", []))
+        # Emit the unattended delete verdict alongside the plan so a code-execution
+        # run gets it deterministically instead of re-deriving it from prose.
+        result["delete_guardrail"] = delete_guardrail(
+            result["plan"], profile.get("auto_approve", {}))
     print(json.dumps(result, indent=2, ensure_ascii=False))
 
 if __name__ == "__main__":

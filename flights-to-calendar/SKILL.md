@@ -216,6 +216,30 @@ So a simple round trip with no connections yields five events per direction (ten
 total). A connection adds one flight + one layover inside that journey and does
 **not** add another ground-transport pair.
 
+### 2a. Resolve the booking locator (the trip's grouping key)
+
+Every event gets a **booking tag** `[ttc:booking:flight:{LOCATOR}]` (see the metadata
+convention) so a later change can reconcile the trip *as a unit* (step 4). Resolve
+`{LOCATOR}` down this ladder; stop at the first that applies:
+
+1. **Own record locator (the common case).** The confirmation has a PNR. Nothing to
+   do — `build_events.py` derives it from the segments' shared PNR automatically
+   (normalized: uppercase, whitespace stripped). By hand, tag with the PNR the same way.
+2. **Related-confirmation hybrid** (rare for flights; the norm for lodging). No own
+   PNR, but the trip is tied to a booking that has one. Resolve it via **user-stated
+   wins** ("this is for my UA trip ABC123") → use that; otherwise **search the target
+   calendar** over the trip's date window for an existing `[ttc:booking:flight:*]` tag
+   and **offer** the match ("This looks like your UA trip ABC123 — group them?").
+   Never auto-adopt a coincidental overlap; confirm first.
+3. **User-named** (no locator at all). Offer to name the trip; slugify the answer into
+   `u-{slug}` (helper: `user_named_locator`). If the user declines, write **no** booking
+   tag — the skill then reconciles by per-segment marker only, with no unit-scoped
+   deletes (the safe fallback).
+
+To use a Tier-2 or Tier-3 locator, set `booking_locator` in the JSON you pass to
+`build_events.py`; it overrides the auto-derived PNR. A locator you pass is used
+as-is, so canonicalize it first (a PNR uppercased; a name via `user_named_locator`).
+
 ### 3. Propose
 
 Present the full set as a compact table before writing. For each event show
@@ -226,6 +250,19 @@ hotel/origin location (the script's `needs_input`), and the ground assumptions
 (Uber, ride durations, home/hotel origin). Ask the user to confirm or correct,
 then proceed.
 
+**When this changes an existing trip.** If step 4 finds events already on the
+calendar for this booking's tag (a changed confirmation, a cancellation), present the
+change as three labelled sections instead of a flat list, so the user sees exactly
+what moves:
+- **Updating (N)** — the flight is unchanged; only details shift (retime, gate,
+  ground-leg fill).
+- **Adding (N)** — new or rebooked segments.
+- **Removing (N)** — segments that are gone (rescheduled onto a new marker, or
+  cancelled). Show each with its title **and a one-line reason** ("flight moved to
+  Aug 16", "segment cancelled"). Never remove an event without showing what and why.
+
+Confirm before writing **or deleting**.
+
 **Unattended runtimes (OpenClaw / ZeroClaw).** When there is no human to confirm,
 this gate is governed by `shared.auto_approve` in config. If it is absent or
 `enabled` is false (the default, and always the case in Desktop / Claude Code),
@@ -234,16 +271,32 @@ you proceed without a human, and then only within its guardrails: write solely t
 the listed `calendars`, refuse if the set exceeds `max_events_per_run`, skip any
 event in the past when `future_dated_only` is true, and when
 `updates_via_marker_only` is true write only marker-matched updates (never create
-new events). If a run would breach a guardrail, stop and report instead of writing.
+new events). **Deletes are gated harder than creates.** `build_events.py --plan` emits
+the verdict as `delete_guardrail` alongside the plan — **key on its `action` field**
+(don't hand-re-derive it): `abort_run` = write **nothing** (a guardrail breach — check
+this first); `skip_deletes` = apply updates and creates, surface the removals, delete
+nothing; `proceed` = apply all three. This encodes: a removal runs only when
+`allow_deletes` is true (default false), is forbidden entirely when
+`updates_via_marker_only` is true, and if the plan's removals exceed
+`max_deletes_per_run` the whole run aborts — never a partial write. If a run would breach a guardrail, stop
+and report instead of writing.
 
 ### 4. Write, then reconcile (idempotently)
 
-Write programmatically as a loop over the event list, not by hand-issuing calls.
-Hand-transcribing N create calls is how an event silently goes missing or a
-calendar ID gets fat-fingered. For each event, pass the fields from its `write`
-block straight into the connected calendar tool's create call (`startTime`,
-`endTime`, `timeZone`, `summary`, `location`, `description`). Use the exact
-calendar ID resolved in step 0; do not retype it per call. Discover the connected
+**Reconcile first — then write only the difference.** Do not blind-create the event
+set on anything but a brand-new booking. The order is: resolve the booking tag (step
+2a) -> **gather** the booking's existing events -> **diff** -> **propose** -> **execute
+update, then create, then delete last** -> **verify**. Those steps are specified under
+"Idempotency & reconcile-as-a-unit" below; run them as the primary path. A blind
+create-loop over the whole event set is correct only when the gather returns nothing (a
+first write) — otherwise it duplicates every event.
+
+**Write mechanics (for the create/update calls the diff produces).** Issue the writes
+programmatically as a loop, not by hand — hand-transcribing N calls is how an event
+silently goes missing or a calendar ID gets fat-fingered. For each event, pass the
+fields from its `write` block straight into the connected calendar tool's create/update
+call (`startTime`, `endTime`, `timeZone`, `summary`, `location`, `description`). Use the
+exact calendar ID resolved in step 0; do not retype it per call. Discover the connected
 calendar tools at runtime; don't assume specific tool names.
 
 **Reconcile after writing (required, not optional).** When the loop finishes,
@@ -254,17 +307,51 @@ matches `expected_count`. Report any missing (re-create them) or duplicated
 step is the only thing standing between a dropped call and a quietly half-booked
 trip.
 
-**Idempotency.** Re-running on the same itinerary must update, not duplicate.
-Every event carries a stable marker in its body:
-- Flight: `[ttc:{AIRLINE}{FLIGHT#}:{DEPART_DATE_LOCAL}:{ORIGIN}]` (e.g.
-  `[ttc:UA123:2026-07-04:SFO]`).
-- Derived events reuse the parent flight's marker plus a suffix: `:to`, `:apt`,
-  `:layover`, `:curb`, `:from`.
+**Idempotency & reconcile-as-a-unit.** Re-running must update in place, not
+duplicate — and a *changed* booking must reconcile as a whole (swap out what moved,
+remove what's gone), never leave stale events behind. Two body tokens drive this (see
+the metadata convention): the per-segment **marker**
+`[ttc:{AIRLINE}{FLIGHT#}:{DEPART_DATE_LOCAL}:{ORIGIN}]` (+ suffix on derived events) is
+the within-trip match key; the **booking tag** `[ttc:booking:flight:{LOCATOR}]` groups
+the trip. For each target calendar:
 
-Before creating an event, search the target calendar around the flight's date
-for that exact marker. If found, **update in place** (this is how a later re-run
-with a now-known hotel corrects the placeholder ground legs); if not, **create**.
-Do this per target calendar. Never delete events in a normal run.
+1. **Gather the booking.** Search the calendar for the full booking tag
+   `[ttc:booking:flight:{LOCATOR}]` — include the closing `]`, match by `contains` —
+   over a wide forward window (roughly today−2d … latest new event +400d). The hits are
+   the booking's existing events **E**, wherever their old dates sit. **E** is also the
+   deletion scope: nothing outside this booking is ever a delete candidate.
+2. **Legacy bridge** (only when the tag search is empty and a locator is known). Events
+   written before the booking tag existed won't appear in step 1. First list the whole
+   forward window (the same range as step 1) — a `Confirmation:` line lives only on
+   flight events, but a flight's derived legs must be gathered too, so
+   `gather_legacy_existing` needs the **full window list**, not just the
+   `Confirmation:`-matching subset. Pass that full list and the locator to
+   `gather_legacy_existing`: it finds the booking's flight events by their `Confirmation:
+   {LOCATOR}` line, then gathers their derived legs by shared marker base, and — via its
+   domain guard — adopts **only this skill's own markers**, so a lodging event that
+   shares the locator string (the Tier-2 case) is never pulled in. **Confirm the matches
+   with the user**; it returns `(existing, skipped)` where `skipped` (`fromGmail`) is
+   surfaced, not adopted. Updating an adopted event in step 4 backfills the booking tag.
+3. **Diff.** Run `build_events.py --plan` with **E** supplied as `existing` (or apply
+   the same rule by hand), matching on the full marker:
+   - marker in **E** and in the new set → **update in place** (this is how a re-run with
+     a now-known hotel corrects the placeholder ground legs);
+   - new only → **create**;
+   - in **E** only → **delete candidate** — a segment rescheduled onto a new marker or
+     cancelled. A removed flight takes its derived legs with it (their markers are
+     equally absent).
+4. **Propose** the update/add/remove sections (step 3), then execute in this order:
+   **update, then create, then delete last.** Delete-last means a mid-run failure leaves
+   recoverable duplicates, never a hole (a removed flight with no replacement). Delete
+   only events in the plan's `to_delete` — each provably carries this booking's tag (or
+   was a user-confirmed legacy adopt) and dropped out of the itinerary. Never delete a
+   `fromGmail`/foreign event.
+
+A first-time or unchanged run still just works: an empty **E** makes everything a
+create; an identical itinerary makes everything an update; deletes only appear when a
+segment actually left the booking. When no booking tag could be written (no PNR,
+conflicting PNRs, or the user declined naming — see step 2a), fall back to per-segment
+marker idempotency only: update-matched, create-new, and **no auto-delete**.
 
 ## Metadata convention (v0.7; may evolve)
 
@@ -275,6 +362,21 @@ Arrives ... (local)`), because the event itself can only render one zone (see th
 flight timezone rule above). This local line is flights-only; single-zone events
 don't need it. Keep
 the body lean.
+
+**Two identity tokens, one purpose each.** Every event body carries two hidden
+`[ttc:...]` tokens:
+- the **per-segment marker** `[ttc:{AIRLINE}{FLIGHT#}:{DEPART_DATE_LOCAL}:{ORIGIN}]`
+  (+ suffix on derived events) — the *within-trip* match key: what changed.
+- the **booking tag** `[ttc:booking:flight:{LOCATOR}]` — the *trip* grouping key: what
+  the segment belongs to. The domain segment (`flight`) namespaces the tag so a flight
+  reconcile search never matches another skill's events even when they share a root
+  locator. `{LOCATOR}` is the PNR (normalized: uppercase, whitespace stripped), or a
+  locator resolved by the step-4 ladder (hybrid `{ROOT_PNR}` / user-named `u-{slug}`).
+  The booking tag is additive — never a replacement for the marker — and is what lets a
+  changed booking reconcile *as a unit* (step 4). When no single locator is
+  determinable (no PNR, or conflicting PNRs across segments), no booking tag is written
+  and the skill reconciles by per-segment marker only. `build_events.py` emits the tag
+  it used as `booking_tag` in its output.
 
 ## Flighty (and similar trackers): nothing to build
 

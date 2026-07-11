@@ -113,12 +113,50 @@ stated; from the `lodging` config section; flagged in `needs_input` when used.
 A stay sits in **one timezone** (no two-zone handling); naive local time plus the
 zone renders correctly.
 
+### 2a. Resolve the booking locator (the trip's grouping key)
+
+Every event gets a **booking tag** `[ttc:booking:lodging:{LOCATOR}]` (see the metadata
+convention) so a later change reconciles the stay *as a unit* (step 4). Unlike flights,
+most stays have **no confirmation number** (a friend's or family's place), so tiers 2–3
+are the common path here, not edge cases. Resolve `{LOCATOR}` down this ladder; stop at
+the first that applies:
+
+1. **Own confirmation** (hotel, Airbnb). Use the reservation number —
+   `build_lodging_events.py` derives it from the reservations' shared `confirmation`
+   automatically (normalized: uppercase, whitespace stripped).
+2. **Related-confirmation hybrid** (the common lodging case). The stay belongs to a trip
+   whose **flight** has a PNR, but the stay itself has no number. Resolve the root
+   locator via **user-stated wins** ("this hotel is for my UA trip ABC123") → use it;
+   otherwise **search the target calendar** over the stay's date window (± a day or two)
+   for an existing `[ttc:booking:flight:*]` tag and **offer** the match ("This stay
+   overlaps your UA trip ABC123 — group them?"). Anchor with the **lodging** domain:
+   `[ttc:booking:lodging:{ROOT_PNR}]` — same root locator as the flight, but the domain
+   segment keeps the two skills' delete scopes disjoint. Never auto-adopt a coincidental
+   overlap; confirm first.
+3. **User-named** (no confirmation, no related trip). Offer to name the stay; slugify the
+   answer into `u-{slug}` (helper `user_named_locator`). If the user declines, write
+   **no** booking tag — reconcile by per-stay marker only, with no unit-scoped deletes.
+
+To use a Tier-2 or Tier-3 locator, set `booking_locator` in the JSON you pass to
+`build_lodging_events.py`; it overrides the auto-derived confirmation. A locator you pass
+is used as-is, so canonicalize it first (a confirmation uppercased; a name via
+`user_named_locator`).
+
 ### 3. Propose
 
 Show the events: the stay's date span (display the inclusive check-out date, not
 the exclusive end), and for timed stays the check-in/out times with zone. Call
 out any derived timezone and any defaulted time. For a personal stay, note it's
 the single all-day bar by design. Confirm before writing.
+
+**When this changes an existing stay.** If step 4 finds events already on the calendar
+for this booking's tag (a moved stay, a cancellation), present the change as three
+labelled sections instead of a flat list:
+- **Updating (N)** — same stay (marker unchanged); only details shift.
+- **Adding (N)** — a new or re-dated stay.
+- **Removing (N)** — a stay that's gone (moved to a new check-in date, or cancelled),
+  each shown with its title **and a one-line reason**. Never remove without showing what
+  and why. Confirm before writing **or deleting**.
 
 **Unattended runtimes (OpenClaw / ZeroClaw).** With no human to confirm, this gate
 is governed by `shared.auto_approve` in config. If it is absent or `enabled` is
@@ -128,26 +166,83 @@ proceed without a human, and then only within its guardrails: write solely to th
 listed `calendars`, refuse if the event set exceeds `max_events_per_run`, skip any
 event in the past when `future_dated_only` is true, and when
 `updates_via_marker_only` is true write only marker-matched updates (never create
-new events). If a run would breach a guardrail, stop and report instead of writing.
+new events). **Deletes are gated harder than creates.** `build_lodging_events.py --plan`
+emits the verdict as `delete_guardrail` alongside the plan — **key on its `action`
+field**: `abort_run` = write **nothing** (check first); `skip_deletes` = apply updates
+and creates, surface the removals, delete nothing; `proceed` = apply all three. This
+encodes: a removal runs only when `allow_deletes` is true (default false), is forbidden
+when `updates_via_marker_only` is true, and if removals exceed `max_deletes_per_run` the
+whole run aborts — never a partial write. If a run would breach a guardrail, stop and
+report instead of writing.
 
 ### 4. Write, then reconcile (idempotently)
 
-Write programmatically from each `write` block (the stay uses the all-day flag +
-exclusive end; timed events use naive local + zone). Reuse the resolved calendar
-ID. After writing, list the calendar over the stay window and confirm every
-marker in `markers` is present once and the count matches `expected_count`.
+**Reconcile first — then write only the difference.** Do not blind-create the event set
+on anything but a brand-new stay: resolve the booking tag (step 2a) -> **gather** ->
+**diff** -> **propose** -> **execute update, then create, then delete last** ->
+**verify** (steps under "Idempotency & reconcile-as-a-unit" below). A blind create-loop
+is correct only when the gather returns nothing; otherwise it duplicates the stay bar
+and check-in/out events.
 
-**Idempotency.** Marker keyed on **city + check-in date** (you rarely start two
-stays in one city the same day; falls back to the place name if no city):
-`[ttc:lodging:{CITY}:{CHECKIN_DATE}]` plus `:stay` / `:in` / `:out`. Search the
-marker before writing; update in place if found, else create. Never delete in a
-normal run.
+**Write mechanics.** Issue the create/update calls the diff produces from each `write`
+block (the stay uses the all-day flag + exclusive end; timed events use naive local +
+zone). Reuse the resolved calendar ID. After writing, list the calendar over the stay
+window and confirm every marker in `markers` is present once and the count matches
+`expected_count`.
+
+**Idempotency & reconcile-as-a-unit.** Re-running must update in place, not
+duplicate — and a *changed* stay must reconcile as a whole (move it, or remove it),
+never leave a stale bar behind. Two body tokens drive this (see the metadata
+convention): the per-stay **marker** `[ttc:lodging:{CITY}:{CHECKIN_DATE}]` (+ `:stay` /
+`:in` / `:out`; keyed on city + check-in date, falling back to the place name if no
+city) is the match key; the **booking tag** `[ttc:booking:lodging:{LOCATOR}]` groups the
+stay. For each target calendar:
+
+1. **Gather the booking.** Search the calendar for the full booking tag
+   `[ttc:booking:lodging:{LOCATOR}]` — closing `]` included, `contains` match — over the
+   stay window (a generous forward range). The hits are the stay's existing events **E**
+   and the deletion scope; nothing outside this booking is ever a delete candidate.
+2. **Legacy bridge** (only when the tag search is empty and a locator is known). Events
+   written before the booking tag existed won't appear in step 1. Pass the **full
+   stay-window event list** and the locator to `gather_legacy_existing`: it finds the
+   stay's events by their `Confirmation: {LOCATOR}` line and — via its domain guard —
+   adopts **only `[ttc:lodging:...]` markers**, so a flight event that shares the locator
+   (the Tier-2 anchor case, where the stay reuses the flight PNR) is never pulled in.
+   Note this only recovers legacy **Tier-1** stays that had their own confirmation
+   written in the body; a legacy hybrid/personal stay (no confirmation line) can't be
+   bridged this way and is handled as a fresh write. **Confirm the matches**; `skipped`
+   (`fromGmail`) is surfaced, not adopted. Updating an adopted event backfills the tag.
+3. **Diff.** Run `build_lodging_events.py --plan` with **E** as `existing` (or apply the
+   rule by hand): marker in both → **update in place**; new only → **create**; in **E**
+   only → **delete candidate** (stay moved to a new check-in date, or cancelled).
+4. **Propose** the update/add/remove sections (step 3), then execute **update, then
+   create, then delete last** — a mid-run failure leaves recoverable duplicates, never a
+   hole. Delete only events in the plan's `to_delete`; never a `fromGmail`/foreign event.
+
+A first-time or unchanged run still just works: an empty **E** is all creates; an
+identical stay is all updates. When no booking tag could be written (no confirmation,
+conflicting ones, or the user declined naming — see step 2a), fall back to per-stay
+marker idempotency only: update-matched, create-new, **no auto-delete**.
 
 ## Metadata convention (v0.2; may evolve)
 
 Stay title is `{City} — {detail}` (scannable). Check-in/out titles carry the
 place name. Location is the address (or city). Body carries the confirmation
 number, loyalty, address, and the marker.
+
+**Two identity tokens, one purpose each** (same model as the flights skill). Every
+event body carries two hidden `[ttc:...]` tokens:
+- the **per-stay marker** `[ttc:lodging:{CITY_KEY}:{CHECKIN_DATE}]` (+ suffix `:stay`,
+  `:in`, `:out`) — the within-trip match key: what changed.
+- the **booking tag** `[ttc:booking:lodging:{LOCATOR}]` — the trip grouping key. The
+  `lodging` domain namespaces it so a flight reconcile never matches a lodging event
+  even when they share a root locator. `{LOCATOR}` is the reservation/confirmation
+  number (normalized), or a locator resolved by the step-4 ladder (hybrid `{ROOT_PNR}`
+  when the stay is anchored to the trip's flight, or user-named `u-{slug}`). It is
+  additive to the marker and lets a changed or cancelled stay reconcile *as a unit*
+  (step 4). No single locator determinable (no confirmation, or conflicting ones) →
+  no tag, and the skill reconciles by per-stay marker only. `build_lodging_events.py`
+  emits the tag it used as `booking_tag`.
 
 ## Known limitations and planned work
 

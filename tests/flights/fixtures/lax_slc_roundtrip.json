@@ -1,0 +1,21 @@
+{
+  "_comment": "The rebooked itinerary (LAX<->SLC round trip) under the SAME PNR as lax_ase_roundtrip.json. A total swap: different airline, flight numbers, dates, and airports, so NO segment marker overlaps the original. This is the maximal reconcile case (all-delete / all-create / zero-update) used as the golden AE1 fixture in U3.",
+  "segments": [
+    {
+      "airline": "DL", "flight_number": "1234",
+      "origin": "LAX", "origin_tz": "America/Los_Angeles",
+      "dest": "SLC", "dest_tz": "America/Denver",
+      "depart_local": "2026-08-11T09:00:00",
+      "arrive_local": "2026-08-11T11:45:00",
+      "pnr": "TR7XQ2"
+    },
+    {
+      "airline": "DL", "flight_number": "1235",
+      "origin": "SLC", "origin_tz": "America/Denver",
+      "dest": "LAX", "dest_tz": "America/Los_Angeles",
+      "depart_local": "2026-08-15T16:00:00",
+      "arrive_local": "2026-08-15T17:30:00",
+      "pnr": "TR7XQ2"
+    }
+  ]
+}

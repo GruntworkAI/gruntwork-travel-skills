@@ -1,0 +1,21 @@
+{
+  "_comment": "Representative fixture for the real-world rebooking (LAX<->ASE round trip, preserved PNR). Synthetic flight numbers/times; the diff logic keys on airline+flight#+date+origin, so exact times are immaterial. Paired with lax_slc_roundtrip.json (same PNR, zero marker overlap).",
+  "segments": [
+    {
+      "airline": "UA", "flight_number": "5501",
+      "origin": "LAX", "origin_tz": "America/Los_Angeles",
+      "dest": "ASE", "dest_tz": "America/Denver",
+      "depart_local": "2026-08-10T07:00:00",
+      "arrive_local": "2026-08-10T10:30:00",
+      "pnr": "TR7XQ2"
+    },
+    {
+      "airline": "UA", "flight_number": "5502",
+      "origin": "ASE", "origin_tz": "America/Denver",
+      "dest": "LAX", "dest_tz": "America/Los_Angeles",
+      "depart_local": "2026-08-14T15:00:00",
+      "arrive_local": "2026-08-14T18:30:00",
+      "pnr": "TR7XQ2"
+    }
+  ]
+}
