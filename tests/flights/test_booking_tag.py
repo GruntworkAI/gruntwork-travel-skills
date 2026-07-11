@@ -23,7 +23,7 @@ def test_normalize_locator_uppercases_and_strips_whitespace(flights_mod):
 
 
 def test_every_event_carries_the_booking_tag(flights_mod, flights_profile, load_fixture):
-    data = load_fixture("flights/fixtures/alx_ase_roundtrip.json")
+    data = load_fixture("flights/fixtures/lax_ase_roundtrip.json")
     result = flights_mod.build_events(data, flights_profile)
     assert result["booking_tag"] == "[ttc:booking:flight:TR7XQ2]"
     # Tag on ALL events — flights and derived legs alike — so the whole booking
@@ -33,7 +33,7 @@ def test_every_event_carries_the_booking_tag(flights_mod, flights_profile, load_
 
 
 def test_lowercase_pnr_is_normalized_into_the_tag(flights_mod, flights_profile, load_fixture):
-    data = copy.deepcopy(load_fixture("flights/fixtures/alx_ase_roundtrip.json"))
+    data = copy.deepcopy(load_fixture("flights/fixtures/lax_ase_roundtrip.json"))
     for seg in data["segments"]:
         seg["pnr"] = "tr7xq2"
     result = flights_mod.build_events(data, flights_profile)
@@ -41,7 +41,7 @@ def test_lowercase_pnr_is_normalized_into_the_tag(flights_mod, flights_profile, 
 
 
 def test_no_pnr_means_no_booking_tag(flights_mod, flights_profile, load_fixture):
-    data = copy.deepcopy(load_fixture("flights/fixtures/alx_ase_roundtrip.json"))
+    data = copy.deepcopy(load_fixture("flights/fixtures/lax_ase_roundtrip.json"))
     for seg in data["segments"]:
         seg.pop("pnr", None)
     result = flights_mod.build_events(data, flights_profile)
@@ -52,7 +52,7 @@ def test_no_pnr_means_no_booking_tag(flights_mod, flights_profile, load_fixture)
 
 
 def test_conflicting_pnrs_means_no_booking_tag(flights_mod, flights_profile, load_fixture):
-    data = copy.deepcopy(load_fixture("flights/fixtures/alx_ase_roundtrip.json"))
+    data = copy.deepcopy(load_fixture("flights/fixtures/lax_ase_roundtrip.json"))
     data["segments"][0]["pnr"] = "AAA111"
     data["segments"][1]["pnr"] = "BBB222"
     result = flights_mod.build_events(data, flights_profile)
@@ -63,7 +63,7 @@ def test_conflicting_pnrs_means_no_booking_tag(flights_mod, flights_profile, loa
 def test_same_pnr_different_case_is_not_treated_as_conflicting(flights_mod, flights_profile, load_fixture):
     """Normalize-before-dedup: one booking whose segments spell the PNR differently
     must still resolve to a single tag, not read as conflicting -> None."""
-    data = copy.deepcopy(load_fixture("flights/fixtures/alx_ase_roundtrip.json"))
+    data = copy.deepcopy(load_fixture("flights/fixtures/lax_ase_roundtrip.json"))
     data["segments"][0]["pnr"] = "tr7xq2"
     data["segments"][1]["pnr"] = "TR7 XQ2"
     result = flights_mod.build_events(data, flights_profile)
@@ -73,7 +73,7 @@ def test_same_pnr_different_case_is_not_treated_as_conflicting(flights_mod, flig
 def test_explicit_mixed_case_locator_is_canonicalized(flights_mod, flights_profile, load_fixture):
     """A caller-supplied booking_locator is canonicalized so the written tag matches
     the searched tag; a `u-` slug is preserved as-is."""
-    data = copy.deepcopy(load_fixture("flights/fixtures/alx_ase_roundtrip.json"))
+    data = copy.deepcopy(load_fixture("flights/fixtures/lax_ase_roundtrip.json"))
     data["booking_locator"] = "ab 12 cd"
     assert flights_mod.build_events(data, flights_profile)["booking_tag"] == "[ttc:booking:flight:AB12CD]"
     data["booking_locator"] = "u-keep-me"
@@ -89,7 +89,7 @@ def test_user_named_locator_rejects_empty_slug(flights_mod):
 def test_explicit_booking_locator_overrides_pnr(flights_mod, flights_profile, load_fixture):
     """The U4 ladder injects a resolved locator (hybrid / user-named) via
     booking_locator; it wins over the segments' PNR."""
-    data = copy.deepcopy(load_fixture("flights/fixtures/alx_ase_roundtrip.json"))
+    data = copy.deepcopy(load_fixture("flights/fixtures/lax_ase_roundtrip.json"))
     data["booking_locator"] = "u-summer-colorado"
     result = flights_mod.build_events(data, flights_profile)
     assert result["booking_tag"] == "[ttc:booking:flight:u-summer-colorado]"
@@ -113,7 +113,7 @@ def test_user_named_locator_is_u_prefixed(flights_mod):
 
 def test_user_named_locator_flows_through_build(flights_mod, flights_profile, load_fixture):
     """Tier 3 end-to-end: a user-named trip with no PNR still tags every event."""
-    data = copy.deepcopy(load_fixture("flights/fixtures/alx_ase_roundtrip.json"))
+    data = copy.deepcopy(load_fixture("flights/fixtures/lax_ase_roundtrip.json"))
     for seg in data["segments"]:
         seg.pop("pnr", None)
     data["booking_locator"] = flights_mod.user_named_locator("Aspen ski week")

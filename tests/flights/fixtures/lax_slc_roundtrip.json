@@ -1,5 +1,5 @@
 {
-  "_comment": "The rebooked itinerary (LAX<->SLC round trip) under the SAME PNR as alx_ase_roundtrip.json. A total swap: different airline, flight numbers, dates, and airports, so NO segment marker overlaps the original. This is the maximal reconcile case (all-delete / all-create / zero-update) used as the golden AE1 fixture in U3.",
+  "_comment": "The rebooked itinerary (LAX<->SLC round trip) under the SAME PNR as lax_ase_roundtrip.json. A total swap: different airline, flight numbers, dates, and airports, so NO segment marker overlaps the original. This is the maximal reconcile case (all-delete / all-create / zero-update) used as the golden AE1 fixture in U3.",
   "segments": [
     {
       "airline": "DL", "flight_number": "1234",

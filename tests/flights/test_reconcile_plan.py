@@ -2,7 +2,7 @@
 
 The engine diffs a freshly built event set against the booking's existing
 calendar events (gathered by booking-tag search) and returns update/create/delete
-actions. The headline case is the real ALX<->ASE -> LAX<->SLC rebooking (AE1).
+actions. The headline case is the real LAX<->ASE -> LAX<->SLC rebooking (AE1).
 """
 
 import copy
@@ -28,11 +28,11 @@ def _as_existing(build_result):
 def test_ae1_total_rebooking_is_all_delete_all_create(flights_mod, flights_profile, load_fixture):
     """AE1: same PNR, zero marker overlap -> every old event deleted, every new
     event created, nothing updated."""
-    alx = flights_mod.build_events(load_fixture("flights/fixtures/alx_ase_roundtrip.json"), flights_profile)
-    lax = flights_mod.build_events(load_fixture("flights/fixtures/lax_slc_roundtrip.json"), flights_profile)
-    existing = _as_existing(alx)
+    lax_ase = flights_mod.build_events(load_fixture("flights/fixtures/lax_ase_roundtrip.json"), flights_profile)
+    lax_slc = flights_mod.build_events(load_fixture("flights/fixtures/lax_slc_roundtrip.json"), flights_profile)
+    existing = _as_existing(lax_ase)
 
-    plan = flights_mod.plan_reconcile(lax["events"], existing)
+    plan = flights_mod.plan_reconcile(lax_slc["events"], existing)
 
     assert plan["to_update"] == []
     assert len(plan["to_create"]) == 10
@@ -44,7 +44,7 @@ def test_ae2_retime_to_another_day_moves_only_that_journey(flights_mod, flights_
     """AE2: the return leg moves to a different day (marker changes); the outbound
     is untouched. The moved journey's old events delete, its new events create;
     the outbound journey updates in place."""
-    original = load_fixture("flights/fixtures/alx_ase_roundtrip.json")
+    original = load_fixture("flights/fixtures/lax_ase_roundtrip.json")
     moved = copy.deepcopy(original)
     moved["segments"][1]["depart_local"] = "2026-08-16T15:00:00"
     moved["segments"][1]["arrive_local"] = "2026-08-16T18:30:00"
@@ -64,7 +64,7 @@ def test_ae2_retime_to_another_day_moves_only_that_journey(flights_mod, flights_
 def test_ae3_cancellation_deletes_the_dropped_segment(flights_mod, flights_profile, load_fixture):
     """AE3: the return is cancelled (new itinerary has only the outbound). Its
     events delete; the surviving outbound updates."""
-    original = load_fixture("flights/fixtures/alx_ase_roundtrip.json")
+    original = load_fixture("flights/fixtures/lax_ase_roundtrip.json")
     cancelled = copy.deepcopy(original)
     cancelled["segments"] = cancelled["segments"][:1]  # drop the return
 
@@ -81,7 +81,7 @@ def test_ae3_cancellation_deletes_the_dropped_segment(flights_mod, flights_profi
 def test_same_itinerary_is_all_update(flights_mod, flights_profile, load_fixture):
     """Re-running an unchanged itinerary updates in place — never duplicates,
     never deletes (idempotency preserved)."""
-    data = load_fixture("flights/fixtures/alx_ase_roundtrip.json")
+    data = load_fixture("flights/fixtures/lax_ase_roundtrip.json")
     result = flights_mod.build_events(data, flights_profile)
     existing = _as_existing(result)
 
@@ -94,7 +94,7 @@ def test_same_itinerary_is_all_update(flights_mod, flights_profile, load_fixture
 
 def test_empty_existing_is_all_create(flights_mod, flights_profile, load_fixture):
     """First write of a booking: nothing on the calendar yet -> all create, no delete."""
-    result = flights_mod.build_events(load_fixture("flights/fixtures/alx_ase_roundtrip.json"), flights_profile)
+    result = flights_mod.build_events(load_fixture("flights/fixtures/lax_ase_roundtrip.json"), flights_profile)
     plan = flights_mod.plan_reconcile(result["events"], [])
     assert len(plan["to_create"]) == 10
     assert plan["to_update"] == []
@@ -104,7 +104,7 @@ def test_empty_existing_is_all_create(flights_mod, flights_profile, load_fixture
 def test_deleted_flight_takes_its_derived_legs(flights_mod, flights_profile, load_fixture):
     """A dropped flight's derived legs (:to/:apt/:curb/:from) are deleted with it —
     their markers are equally absent from the new set."""
-    original = load_fixture("flights/fixtures/alx_ase_roundtrip.json")
+    original = load_fixture("flights/fixtures/lax_ase_roundtrip.json")
     cancelled = copy.deepcopy(original)
     cancelled["segments"] = cancelled["segments"][:1]
 
@@ -126,8 +126,8 @@ def test_plan_cli_emits_reconcile_actions(tmp_path, load_fixture):
     """The --plan CLI mode builds events and diffs them against `existing` in the
     input, emitting a `plan` block."""
     data = copy.deepcopy(load_fixture("flights/fixtures/lax_slc_roundtrip.json"))
-    # An old ALX event sits on the calendar under this booking; it must be deleted.
-    data["existing"] = [{"marker": "[ttc:UA5501:2026-08-10:ALX]", "event_id": "old-flight-1"}]
+    # An old LAX event sits on the calendar under this booking; it must be deleted.
+    data["existing"] = [{"marker": "[ttc:UA5501:2026-08-10:LAX]", "event_id": "old-flight-1"}]
     input_path = tmp_path / "reconcile_input.json"
     input_path.write_text(json.dumps(data))
 
