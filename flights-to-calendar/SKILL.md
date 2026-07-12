@@ -20,9 +20,10 @@ door-to-door day: not just the flights, but the ground transport and airport
 time around them, each anchored to the correct local timezone.
 
 This skill is calendar-only. The writes happen through the user's connected
-calendar tools (Google Calendar for personal, Microsoft 365 / Outlook for work),
-which are MCP connectors Claude invokes directly. It runs in OpenClaw / ZeroClaw,
-Claude Code, and Claude Desktop.
+calendar tools, which are MCP connectors Claude invokes directly. v1 writes to
+**Google Calendar** only (personal and an optional second/"work" Google
+calendar); Outlook isn't supported yet — see the README for the planned bridges.
+It runs in OpenClaw / ZeroClaw, Claude Code, and Claude Desktop.
 
 There is an optional helper script (`scripts/build_events.py`) that does the
 slip-prone deterministic work (offset arithmetic and journey segmentation). Use
@@ -76,37 +77,79 @@ OpenClaw / ZeroClaw.
 
 ### 0a. First run: set up config if it's missing or unconfigured
 
-Before anything else, check whether this install is configured. Treat the profile
-as **unconfigured** if any of these hold: `config.json` does not exist; a
-`calendar_name` still contains `REPLACE_ME`; or `home_airports` is empty. (A
-fresh clone ships only `config.example.json`; `config.json` is gitignored.)
+First, check whether this install is configured. The profile is **unconfigured**
+if any of these hold: `config.json` is missing; a `calendar_name` still contains
+`REPLACE_ME`; or `home_airports` is empty. (A fresh clone ships only
+`config.example.json`; `config.json` is gitignored.)
 
-If unconfigured, run a short setup interview before parsing any itinerary. The
-config is shared across the whole skill family: it lives at the **repo root**
-(`gruntwork-travel-skills/config.json`), with a `shared` section (calendars,
-targets, home) used by every skill plus a per-skill `flights` section. The
-interview fills both. Ask, conversationally and ideally one thing at a time:
+If unconfigured, run a short setup interview before parsing any itinerary. Keep it
+to **one question at a time**, lead with the calendar (the one consequential
+choice), and let good defaults stand for the rest. The config lives at the **repo
+root** (`gruntwork-travel-skills/config.json`): a `shared` section (calendars,
+targets, home) used by every skill, plus a per-skill `flights` section. The
+interview fills both.
 
-1. **Home airport(s).** "Which airport(s) do you fly home to?" Accept one (e.g.
-   `LAX`) or several for a metro (e.g. `LAX BUR SNA LGB`). These let a trip that
-   *ends* at one of them default its final destination to home.
-2. **Home label.** What to call home in event titles (default `Home`).
-3. **Travel calendar.** The name of the dedicated calendar to write to, and
-   whether it's Google or Outlook. **State plainly that the user must create this
-   calendar themselves first; the skill never creates one.** Explain why it's
-   dedicated: it bounds blast radius and keeps Flighty's scan clean (see README).
-4. **Targets.** Personal only, or also a work calendar? If work, get its name and
-   connector. Set `default_targets` accordingly.
-5. **Defaults.** Offer the standard set (90-min airport cushion, 60-min ride,
-   30-min deplane, Uber) and only ask for changes if they want them.
+**Open with a one-line orientation, then the promise.** Most users land here right
+after installing — but don't assume. Say what this is and why setup is running:
 
-Then **write `config.json`** from these answers (start from
-`config.example.json`'s shape). Put calendars, targets, and home label in
-`shared` (every skill uses them); put home airports and the ride/cushion knobs in
-the `flights` section. Note the runtime limit: only filesystem runtimes
-(OpenClaw / ZeroClaw, Claude Code) can persist the file. In Claude Desktop, show
-the user the finished JSON and ask them to save it as `config.json` once;
-otherwise setup repeats next session. After writing, continue to step 0.
+> "Quick one-time setup — about a minute. This skill turns one travel confirmation
+> into a whole *set* of clean calendar events — not just the flight itself, but the
+> gruntwork around it: your ride to the airport, terminal time, layovers, and
+> getting home. First I need to know which calendar to use and a little about how
+> you travel."
+
+Then the promise:
+
+> "Two things I'll never do: create or delete a calendar. I only write to the one
+> calendar you pick, and you approve every batch before it's added."
+
+**1. Pick the travel calendar.** This skill writes to **Google Calendar** (Outlook
+isn't supported yet — see the README). Don't make the user type a name if you can
+avoid it:
+
+- **List their calendars and let them pick.** Use the discover-calendar-tools
+  procedure (step 0) to find a *list-calendars* tool. If present, show their
+  Google calendars as a short numbered list and ask which to use. Recommend a
+  dedicated "Travel" calendar if one exists; otherwise recommend making one.
+- On pick, **capture the calendar's id alongside its name** (`calendar_ref`, see
+  step 0) so future runs resolve unambiguously even if two calendars share a name.
+- **Read it back:** "Got it — I'll write only to 'Travel' (Google)."
+
+Handle these states explicitly — do not improvise:
+- **No dedicated travel calendar yet** (the *common* first-run case, not an
+  error): don't dead-end. "I don't see a calendar set aside for travel. The
+  cleanest setup is a separate one — make an empty calendar called 'Travel' in
+  Google Calendar (about 20 seconds), then say 'done' and I'll re-scan." The skill
+  still never creates it.
+- **No calendars / connector not authorized:** if the calendar connector isn't
+  connected, point the user at README step 2 (authorize Google Calendar in
+  Claude), then re-scan.
+- **Can't list calendars in this runtime** (no list tool found): fall back to
+  asking for the calendar name typed exactly, and rely on the first-write
+  verification in step 0 to catch a typo. ("Can't list" = no list tool exists;
+  "no calendars" = a list tool returned empty. Never infer one from the other.)
+
+**2. Targets (optional).** Personal only, or also a second calendar? If a second,
+list-and-pick it the same way and set `default_targets`. (v1: both must be Google.)
+
+**3. Home airport(s).** "Which airport(s) do you fly home to?" Accept one (`LAX`)
+or several for a metro (`LAX BUR SNA LGB`). These let a trip that *ends* at one of
+them default its final destination to home.
+
+**4. Name for home.** What home is called in event titles, e.g. "Uber to Home"
+(default `Home`; most people keep it).
+
+**5. Defaults.** Offer the standard set (90-min airport cushion, 60-min ride,
+30-min deplane, Uber) and only ask for changes if they want them.
+
+Then **write `config.json`** from these answers (start from `config.example.json`'s
+shape). Put calendars, targets, and home label in `shared`; put home airports and
+the ride/cushion knobs in `flights`. **Persistence:** filesystem runtimes
+(OpenClaw / ZeroClaw, Claude Code) save the file directly. In **Claude Desktop**
+there is no filesystem, so you can't save it for the user — show the finished
+config and ask them to save it once as `config.json` in the skills folder
+(otherwise setup repeats next session). To change settings later, the user can
+ask to reconfigure. After config exists, continue to step 0.
 
 ### 0. Load config and resolve targets (a hard gate)
 
@@ -117,19 +160,68 @@ a per-skill `flights` section (home airports, the ground/cushion defaults). This
 skill uses `shared` merged with `flights`. (`build_events.py` does this merge for
 you and also accepts a legacy flat profile.)
 
+**Discover the calendar tools (by capability shape, not by name).** Runtimes wire
+calendars differently; never hardcode tool names like `mcp__claude_ai_*`. Each
+session, identify the calendar tools you have by what they *do*, matching on name
+substring plus input schema:
+- a **create** tool (creates an event) — required to write;
+- a **list-events / search** tool (lists or searches events in a window) —
+  required, used for the idempotency reconcile in step 4;
+- an **optional list-calendars** tool (enumerates the account's calendars) — used
+  for list-and-pick (step 0a) and the resolution ladder below. Its absence means
+  "can't list," **not** "no calendars."
+
+Re-run discovery every session. Persist resolved calendar **ids** (durable data);
+never persist tool names (ephemeral runtime wiring).
+
 - **Calendars must already exist. This skill never creates a calendar.** Using a
   dedicated personal `Travel` calendar is deliberate: it bounds blast radius and
   keeps Flighty's calendar scan (see below) looking at only the events this skill
-  writes. If the configured calendar name isn't found on the account, stop and
-  tell the user to create it (don't fall back to a primary calendar silently).
+  writes.
+
+**Resolve the target calendar — the write-time resolution ladder.** Run this for
+each target before writing anything. The portable identity is the **name**; the id
+is a per-connector cache that disambiguates duplicates and self-heals renames. The
+optional, skill-managed `calendar_ref` has the shape `{ id, captured_by,
+captured_at, account_hint }` (ADR-001): never hand-authored, and absent from a
+fresh `config.example.json`.
+
+1. **List calendars** on the target's connector. If listing is unavailable (no
+   list-calendars tool, or it errors), take the **name-trust path** (step 5).
+2. **If `calendar_ref` is present and `captured_by` equals this connector, resolve
+   by id:**
+   - id found, name matches → fast path; resolve and write.
+   - id found, name differs → the calendar was renamed; use the id and refresh the
+     stored name.
+   - id not found → fall through to name match.
+3. **Else match by exact `calendar_name`:**
+   - exactly one match → resolve, and capture `calendar_ref` (id, captured_by,
+     captured_at, account_hint) for next time.
+   - more than one match → **ambiguous; do not write.** Disambiguate with the user
+     (use/collect `account_hint` — which account it's on), then persist the chosen
+     id so it's a one-time decision.
+   - zero matches → **no-calendar escort; never silently fall back** to a primary
+     or any other calendar. Tell the user the named calendar isn't there and walk
+     them through making a dedicated one (or fixing the name), then re-scan.
+4. **Persist** the refreshed `calendar_ref` on filesystem runtimes so the next run
+   takes the fast path.
+5. **Name-trust path** (listing genuinely unavailable): trust the configured name,
+   but the **first write must do a post-write read-back** against the list-events /
+   search tool — a typo then fails loudly on event #1 rather than silently landing
+   events nowhere, and once resolved it self-heals into the id path.
+
+(Distinguish the two empty states: **"can't list"** = no list-calendars tool exists
+(→ name-trust path); **"no calendars"** = a list tool returned empty (→ no-calendar
+escort). Never infer one from the other.)
+
 - If the config has calendars set, **confirm them** with the user before writing
-  ("personal -> Google 'Travel', work -> Outlook 'Calendar', both targets").
-  If it doesn't, **ask**.
-- **Resolve connectors before writing anything.** If the user wants both targets
-  but only one connector (Google or Microsoft 365) is live in this runtime, say
-  so and let the user choose to proceed with the one or stop. Never write the
-  events to one calendar and discover the other is unavailable mid-run; that
-  leaves a half-booked trip.
+  ("personal -> Google 'Travel', work -> Google 'Work Travel', both targets").
+  If it doesn't, **ask** (run the step-0a interview).
+- **Resolve connectors before writing anything.** v1 is Google-only; if the user
+  wants two targets but the calendar connector isn't live in this runtime, say so
+  and let the user choose to proceed with what's available or stop. Never write the
+  events to one calendar and discover the other is unavailable mid-run; that leaves
+  a half-booked trip.
 
 ### 1. Parse
 
@@ -307,6 +399,12 @@ matches `expected_count`. Report any missing (re-create them) or duplicated
 step is the only thing standing between a dropped call and a quietly half-booked
 trip.
 
+**First successful write of a new install — close the loop.** When this is the
+first write after setup, confirm success human-visibly: say it's done, the event
+count, *which calendar to open*, and restate idempotency. For example: "Done. 10
+events are on your Google 'Travel' calendar. Open it to check; tell me if anything's
+off and I'll fix it in place — no duplicates."
+
 **Idempotency & reconcile-as-a-unit.** Re-running must update in place, not
 duplicate — and a *changed* booking must reconcile as a whole (swap out what moved,
 remove what's gone), never leave stale events behind. Two body tokens drive this (see
@@ -389,7 +487,7 @@ the integration. Two consequences, both handled above:
   deliberately don't look like flights, so they won't be falsely ingested.
 - Flighty only scans Apple Calendar and calendars visible in it. In practice this
   favors the **personal** calendar (a Google `Travel` calendar subscribed into
-  Apple Calendar on the Flighty device). A work Outlook calendar usually isn't
+  Apple Calendar on the Flighty device). A second/work calendar often isn't
   surfaced in personal Apple Calendar, so **don't imply Flighty picks up the work
   events** -- they're written for scheduling, not for Flighty. This is one-time
   user setup, not something the skill does.

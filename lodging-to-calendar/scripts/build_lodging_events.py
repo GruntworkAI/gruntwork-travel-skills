@@ -363,6 +363,15 @@ def load_profile(config_path, profile_name, skill="lodging"):
     if name not in profiles:
         raise ValueError(f"Profile '{name}' not found in {config_path}. Available: {list(profiles)}")
     prof = profiles[name]
+    # Family schema: {"shared": {...}, "<skill>": {...}} -> flatten for this skill.
+    # Legacy flat profile (all keys at top level) is passed through unchanged.
+    # Calendar entries under "calendars" carry the portable identity
+    # (connector + calendar_name) and MAY carry an optional, skill-managed
+    # `calendar_ref` ({id, captured_by, captured_at, account_hint}; ADR-001).
+    # This builder never reads calendar entries — live calendar resolution is the
+    # SKILL.md runtime's job — so the whole "calendars" dict, including any
+    # `calendar_ref`, passes through this merge untouched. Don't add strict-shape
+    # validation here that would choke on `calendar_ref` (present or absent).
     if "shared" in prof or skill in prof:
         merged = {}
         merged.update(prof.get("shared", {}))
