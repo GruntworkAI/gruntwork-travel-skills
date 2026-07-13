@@ -16,5 +16,123 @@
     "google-calendar",
     "itinerary",
     "gruntwork"
-  ]
+  ],
+  "userConfig": {
+    "home_label": {
+      "type": "string",
+      "title": "Home label",
+      "description": "What home is called in event titles (e.g. \"Uber to Home\").",
+      "default": "Home"
+    },
+    "home_airports": {
+      "type": "string",
+      "multiple": true,
+      "title": "Home airports",
+      "description": "IATA code(s) of the airport(s) you fly home to, one code per entry (e.g. LAX; add metro siblings like BUR, SNA, LGB). A trip that ends at one of these defaults its final ride's destination to home. The calendar itself is picked in the first-run interview, not here."
+    },
+    "home_to_airport_ride_min": {
+      "type": "number",
+      "title": "Home-to-airport ride (minutes)",
+      "description": "Ride time from home to your home airport, used for the outbound \"Travel to airport\" block.",
+      "default": 60,
+      "min": 0
+    },
+    "default_ride_min": {
+      "type": "number",
+      "title": "Default ride (minutes)",
+      "description": "Ride time for airport legs that don't start at home (e.g. hotel to airport).",
+      "default": 60,
+      "min": 0
+    },
+    "deplane_to_curb_min": {
+      "type": "number",
+      "title": "Deplane-to-curb (minutes)",
+      "description": "Buffer from wheels-down to leaving the terminal after the journey's last flight.",
+      "default": 30,
+      "min": 0
+    },
+    "arrival_cushion_min": {
+      "type": "number",
+      "title": "Airport arrival cushion (minutes)",
+      "description": "How long before departure you want to be at the airport.",
+      "default": 90,
+      "min": 0
+    },
+    "layover_max_min": {
+      "type": "number",
+      "title": "Max layover (minutes)",
+      "description": "A gap between flights up to this long counts as a connection (layover); longer starts a new journey.",
+      "default": 240,
+      "min": 0
+    },
+    "layover_ambiguous_max_min": {
+      "type": "number",
+      "title": "Ambiguous layover ceiling (minutes)",
+      "description": "A gap between the max layover and this is treated as a connection but flagged for you to confirm.",
+      "default": 360,
+      "min": 0
+    },
+    "ground_transport_mode": {
+      "type": "string",
+      "title": "Ground transport mode",
+      "description": "Default mode for airport rides: uber, pickup, dropoff, or self-drive. Per-trip overrides always win.",
+      "default": "Uber"
+    },
+    "default_checkin_time": {
+      "type": "string",
+      "title": "Default hotel check-in time",
+      "description": "Used for hotel/Airbnb stays when the confirmation doesn't state a check-in time (24h HH:MM).",
+      "default": "16:00"
+    },
+    "default_checkout_time": {
+      "type": "string",
+      "title": "Default hotel check-out time",
+      "description": "Used when the confirmation doesn't state a check-out time (24h HH:MM).",
+      "default": "11:00"
+    },
+    "auto_approve_enabled": {
+      "type": "boolean",
+      "title": "Auto-approve: enabled",
+      "description": "Unattended runtimes (OpenClaw / ZeroClaw) only. When false (the default) every run proposes and waits for a human; Claude Code and Desktop always confirm regardless of this setting.",
+      "default": false
+    },
+    "auto_approve_calendars": {
+      "type": "string",
+      "multiple": true,
+      "title": "Auto-approve: allowed calendars",
+      "description": "Config calendar keys (e.g. personal) an unattended run may write to. Unset falls back to the family default (personal)."
+    },
+    "auto_approve_max_events_per_run": {
+      "type": "number",
+      "title": "Auto-approve: max events per run",
+      "description": "An unattended run refuses to write a set larger than this.",
+      "default": 20,
+      "min": 1
+    },
+    "auto_approve_future_dated_only": {
+      "type": "boolean",
+      "title": "Auto-approve: future-dated only",
+      "description": "When true, an unattended run skips any event in the past.",
+      "default": true
+    },
+    "auto_approve_updates_via_marker_only": {
+      "type": "boolean",
+      "title": "Auto-approve: marker-matched updates only",
+      "description": "When true, an unattended run may only update events matched by their idempotency marker — never create new events, never delete.",
+      "default": false
+    },
+    "auto_approve_allow_deletes": {
+      "type": "boolean",
+      "title": "Auto-approve: allow deletes",
+      "description": "Deletes are gated harder than creates: an unattended run never deletes unless this is true.",
+      "default": false
+    },
+    "auto_approve_max_deletes_per_run": {
+      "type": "number",
+      "title": "Auto-approve: max deletes per run",
+      "description": "An unattended plan with more removals than this aborts the whole run (never a partial write).",
+      "default": 5,
+      "min": 0
+    }
+  }
 }
