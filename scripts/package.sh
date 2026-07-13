@@ -7,7 +7,8 @@
 # Usage:
 #   scripts/package.sh [version]
 #
-# version defaults to the latest git tag (or "dev" if none). Output goes to
+# version defaults to the plugin manifest's version (plugin.json), falling back
+# to "dev" if it can't be read. Output goes to
 # dist/gruntwork-travel-skills-<version>.zip.
 #
 # What ships: the plugin dir (plugins/gruntwork-travel-skills/) — its
@@ -21,7 +22,7 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
 
-version="${1:-$(git describe --tags --abbrev=0 2>/dev/null || echo dev)}"
+version="${1:-v$(python3 -c "import json;print(json.load(open('plugins/gruntwork-travel-skills/.claude-plugin/plugin.json'))['version'])" 2>/dev/null || echo dev)}"
 name="gruntwork-travel-skills"
 plugin_dir="plugins/$name"
 stage="$(mktemp -d)"

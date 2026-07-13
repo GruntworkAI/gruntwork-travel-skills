@@ -150,6 +150,18 @@ def test_unknown_profile_fails_clean():
     _assert_clean_failure(res, "nope")
 
 
+def test_non_dict_top_level_list_fails_clean():
+    """Valid JSON whose top level is a list, not the config object."""
+    res = _run("--config-json", json.dumps([1, 2, 3]))
+    _assert_clean_failure(res, "profiles")
+
+
+def test_non_dict_top_level_scalar_fails_clean():
+    """Valid JSON whose top level is a bare scalar."""
+    res = _run("--config-json", json.dumps(42))
+    _assert_clean_failure(res, "profiles")
+
+
 # ---------- family blob: each skill reads its own section ----------
 
 def test_family_blob_uses_lodging_section():

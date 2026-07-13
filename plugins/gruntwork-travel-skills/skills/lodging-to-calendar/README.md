@@ -4,8 +4,8 @@ Turn wherever you're staying into calendar events — a hotel, an Airbnb, a
 friend's or family's place. The centerpiece is an all-day "where am I this week"
 bar; hotels and Airbnbs also get timed check-in and check-out events.
 
-Part of [`gruntwork-travel-skills`](../../../). **Shared setup (dedicated calendar,
-connectors, install, config) lives in the [family README](../../../README.md).** This
+Part of [`gruntwork-travel-skills`](../../../../). **Shared setup (dedicated calendar,
+connectors, install, config) lives in the [family README](../../../../README.md).** This
 file covers what's specific to lodging.
 
 ---

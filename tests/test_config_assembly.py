@@ -14,6 +14,7 @@ and that the assembled object drives both build scripts end to end via
 """
 
 import json
+import re
 import subprocess
 import sys
 from datetime import datetime, timedelta
@@ -23,6 +24,11 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 PLUGIN_ROOT = REPO_ROOT / "plugins" / "gruntwork-travel-skills"
 PLUGIN_MANIFEST = PLUGIN_ROOT / ".claude-plugin" / "plugin.json"
 CONFIG_EXAMPLE = PLUGIN_ROOT / "config.example.json"
+
+SKILL_MDS = {
+    "flights": PLUGIN_ROOT / "skills" / "flights-to-calendar" / "SKILL.md",
+    "lodging": PLUGIN_ROOT / "skills" / "lodging-to-calendar" / "SKILL.md",
+}
 
 # ---------------------------------------------------------------------------
 # The SKILL.md step-0 mapping table, encoded. Both SKILL.md files carry the
@@ -229,3 +235,68 @@ def test_mapping_covers_every_declared_userconfig_knob():
         if not k.startswith("_") and AUTO_APPROVE_PREFIX + k not in knobs
     ]
     assert not missing, f"auto_approve fields with no flattened knob: {missing}"
+
+
+# ---------- SECTION_FOR_KEY is pinned to the SKILL.md tables ----------
+
+# A simple scalar row of the step-0 mapping table: | `key` | `section.path` |
+# (the calendars + default_targets row has a prose-annotated first cell and a
+# two-value second cell, so it deliberately doesn't match).
+_TABLE_ROW_RE = re.compile(r"^\|\s*`([a-z0-9_]+)`\s*\|\s*`([a-z0-9_.]+)`\s*\|\s*$")
+
+
+def _step0_section(text):
+    """The '### 0. ...' section (not '### 0a. ...'), same rule as the ladder
+    gates: from that heading to the next ###/## heading."""
+    lines = text.splitlines()
+    start = next(
+        (i for i, ln in enumerate(lines) if ln.startswith("### 0. ")), None
+    )
+    assert start is not None, "no '### 0. ' heading found"
+    end = next(
+        (
+            i
+            for i in range(start + 1, len(lines))
+            if lines[i].startswith("### ") or lines[i].startswith("## ")
+        ),
+        len(lines),
+    )
+    return "\n".join(lines[start:end])
+
+
+def _expected_placements():
+    """key -> 'section.key' derived from SECTION_FOR_KEY plus the
+    auto_approve_* prefix rule, covering every declared userConfig knob."""
+    expected = {
+        key: f"{section}.{key}" for key, section in SECTION_FOR_KEY.items()
+    }
+    for key in json.loads(PLUGIN_MANIFEST.read_text())["userConfig"]:
+        if key.startswith(AUTO_APPROVE_PREFIX):
+            expected[key] = (
+                f"shared.auto_approve.{key[len(AUTO_APPROVE_PREFIX):]}"
+            )
+    return expected
+
+
+def test_skill_mapping_tables_match_section_for_key():
+    """SECTION_FOR_KEY is a hand copy of the SKILL.md 'Placed at' tables; this
+    parses each table's rows and pins the placements to the encoded mapping,
+    so the two can't silently drift apart."""
+    expected = _expected_placements()
+    for skill, path in SKILL_MDS.items():
+        section = _step0_section(path.read_text())
+        parsed = {}
+        for line in section.splitlines():
+            m = _TABLE_ROW_RE.match(line)
+            if m:
+                key, placed_at = m.groups()
+                assert key not in parsed, f"{skill}: duplicate table row for {key}"
+                parsed[key] = placed_at
+        assert parsed, f"{skill}: no parseable mapping-table rows found"
+        assert parsed == expected, (
+            f"{skill}: SKILL.md mapping table diverges from SECTION_FOR_KEY"
+        )
+        # the calendars/default_targets special row is present and file-owned
+        assert "`shared.calendars`, `shared.default_targets`" in section, (
+            f"{skill}: calendars + default_targets table row missing"
+        )

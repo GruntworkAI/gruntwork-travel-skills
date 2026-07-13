@@ -60,6 +60,8 @@ See [Work / Outlook calendars](#work--outlook-calendars) for how Outlook fits in
 The repo is its own plugin marketplace — one add, and updates arrive through the
 native plugin mechanism (no zips to download).
 
+**Current version:** 0.3.0
+
 **Claude Code:**
 
 ```

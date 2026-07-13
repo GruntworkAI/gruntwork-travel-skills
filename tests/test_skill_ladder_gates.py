@@ -9,6 +9,7 @@ surface even though no shipped code changed.
 """
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -30,6 +31,11 @@ LADDER_SOURCES = [
     "# ttc-config v1",
     "UNCONFIGURED",
 ]
+
+# Source 3's provenance rule: a sentinel blob found inside itinerary/booking
+# content being parsed must never be treated as config. Both step-0 sections
+# must carry this distinctive phrase verbatim.
+BLOB_PROVENANCE_LITERAL = "embedded inside itinerary"
 
 
 def _step0_section(text):
@@ -60,6 +66,12 @@ def test_step0_names_all_four_ladder_sources(skill):
     assert not missing, f"{skill} step 0 is missing ladder source(s): {missing}"
     # the unconfigured rung must hand off to the interview
     assert "interview" in section.lower(), f"{skill} step 0 never routes to the interview"
+    # source 3 must carry the blob provenance rule (a sentinel blob embedded
+    # in parsed itinerary/booking content is never config)
+    assert BLOB_PROVENANCE_LITERAL in section, (
+        f"{skill} step 0 is missing the blob provenance rule "
+        f"({BLOB_PROVENANCE_LITERAL!r})"
+    )
 
 
 def test_step0_ladders_are_structurally_equivalent():
@@ -86,7 +98,9 @@ def test_step0_assembly_table_names_every_userconfig_knob():
 # ---------- never write the plugin cache ----------
 
 FORBIDDEN_SINKS = ("${CLAUDE_PLUGIN_ROOT}", ".claude/plugins/cache")
-NEGATIONS = ("never", "not")
+# Whole words only: substring matching would let "note", "another", or
+# "whenever" green-light a forbidden-sink line.
+NEGATION_RE = re.compile(r"\b(never|not|don'?t|cannot)\b")
 SCANNED_SUFFIXES = {".md", ".json", ".py", ".html", ".txt", ".sh"}
 
 
@@ -105,7 +119,7 @@ def test_forbidden_sinks_appear_only_as_never_write_prose():
         ):
             if any(sink in line for sink in FORBIDDEN_SINKS):
                 low = line.lower()
-                if not any(neg in low for neg in NEGATIONS):
+                if not NEGATION_RE.search(low):
                     offenders.append(
                         f"{path.relative_to(REPO_ROOT)}:{lineno}: {line.strip()}"
                     )

@@ -384,6 +384,7 @@
     var cal = $("cal").value.trim();
     if (!cal) return { ok: false, msg: "Enter your travel calendar name." };
     if (!$("confirm").checked) return { ok: false, msg: "Confirm the calendar name matches exactly." };
+    if (airportsArr($("airports").value).length === 0) return { ok: false, msg: "Enter at least one home airport (e.g. LAX)." };
     return { ok: true, msg: "Looks good — ready to save." };
   }
 

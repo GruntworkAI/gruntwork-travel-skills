@@ -85,13 +85,14 @@ def _emit(values, tmp_path):
 
 def _form_values(**over):
     """A form-values object mirroring the page's defaults with the minimal
-    fill (calendar name entered, confirmation checked). Keys/shapes match
-    what the page's readForm() gathers from the DOM."""
+    fill (calendar name entered, confirmation checked, one home airport —
+    the page's validate() requires at least one). Keys/shapes match what
+    the page's readForm() gathers from the DOM."""
     v = {
         "cal": "Travel",
         "work": "",
         "homeLabel": "Home",
-        "airports": "",
+        "airports": "LAX",
         "cushion": "90",
         "ride": "60",
         "deplane": "30",

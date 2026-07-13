@@ -27,6 +27,7 @@ plugins/gruntwork-travel-skills/ # THE PLUGIN — everything an install ships
   .claude-plugin/plugin.json     # plugin manifest (name, version, license)
   config.example.json            # template (committed)
   config.json                    # personal values (GITIGNORED — never commit)
+  config-builder.html            # offline config UI (download config.json + claude.ai paste-blob)
   core/                          # shared spine, intentionally empty until a 3rd skill (rule of three)
   skills/
     flights-to-calendar/         # SKILL.md + README.md + scripts/build_events.py
@@ -89,7 +90,8 @@ index is what clients read for updates — a plugin.json-only bump looks stale t
 - **`scripts/package.sh [version]`** — LEGACY, kept for side-loading into
   runtimes without marketplace support (OpenClaw / ZeroClaw). Builds
   `dist/gruntwork-travel-skills-<version>.zip` containing the **plugin dir**
-  (`.claude-plugin/plugin.json`, `config.example.json`, `core/`, `skills/`) plus
+  (`.claude-plugin/plugin.json`, `config.example.json`, `config-builder.html`,
+  `core/`, `skills/`) plus
   `README.md` and `LICENSE`, so the zip drops in as a plugin. It uses an
   **explicit allowlist** (not exclusions) so dev/git metadata can't leak.
   Excluded by design: `.git/`, `.github/`, `.claude/`, `CLAUDE.md`, `docs/`,
