@@ -13,10 +13,11 @@ from pathlib import Path
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+PLUGIN_ROOT = REPO_ROOT / "plugins" / "gruntwork-travel-skills"
 
 
 def _load_module(mod_name, rel_path):
-    spec = importlib.util.spec_from_file_location(mod_name, REPO_ROOT / rel_path)
+    spec = importlib.util.spec_from_file_location(mod_name, PLUGIN_ROOT / rel_path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -24,12 +25,12 @@ def _load_module(mod_name, rel_path):
 
 @pytest.fixture(scope="session")
 def flights_mod():
-    return _load_module("build_events", "flights-to-calendar/scripts/build_events.py")
+    return _load_module("build_events", "skills/flights-to-calendar/scripts/build_events.py")
 
 
 @pytest.fixture(scope="session")
 def lodging_mod():
-    return _load_module("build_lodging_events", "lodging-to-calendar/scripts/build_lodging_events.py")
+    return _load_module("build_lodging_events", "skills/lodging-to-calendar/scripts/build_lodging_events.py")
 
 
 @pytest.fixture

@@ -350,28 +350,43 @@ def build_events(data, profile):
     }
 
 
-def load_profile(config_path, profile_name, skill="lodging"):
-    p = Path(config_path)
-    if not p.exists():
-        raise FileNotFoundError(
-            f"{config_path} not found. Run the first-run setup (see SKILL.md / README.md), "
-            f"or copy config.example.json to config.json and edit it."
+CONFIG_SENTINEL = "# ttc-config v1"
+
+def strip_config_sentinel(text):
+    """Tolerate the paste-blob grammar on an inline config: line 1 is the
+    literal sentinel `# ttc-config v1`, the remainder is the exact config.json
+    content. If the first line is the sentinel, strip it; otherwise return the
+    text unchanged. Lets a consumer paste-blob be passed to --config-json
+    verbatim."""
+    first, _, rest = text.partition("\n")
+    if first.strip() == CONFIG_SENTINEL:
+        return rest
+    return text
+
+def flatten_profile(cfg, profile_name, skill="lodging", source="config"):
+    """Select + flatten a profile from an already-parsed config dict. Pure
+    (no file I/O), so an inline --config-json dict and a file-loaded one take
+    the exact same path. `source` labels where the dict came from, for errors.
+
+    Family schema: {"shared": {...}, "<skill>": {...}} -> flatten for this skill.
+    Legacy flat profile (all keys at top level) is passed through unchanged.
+    Calendar entries under "calendars" carry the portable identity
+    (connector + calendar_name) and MAY carry an optional, skill-managed
+    `calendar_ref` ({id, captured_by, captured_at, account_hint}; ADR-001).
+    This builder never reads calendar entries — live calendar resolution is the
+    SKILL.md runtime's job — so the whole "calendars" dict, including any
+    `calendar_ref`, passes through this merge untouched. Don't add strict-shape
+    validation here that would choke on `calendar_ref` (present or absent)."""
+    if not isinstance(cfg, dict) or not isinstance(cfg.get("profiles"), dict):
+        raise ValueError(
+            f"No 'profiles' object in {source}. Expected the config.json shape: "
+            f"{{\"active_profile\": \"default\", \"profiles\": {{...}}}}."
         )
-    cfg = json.loads(p.read_text())
     name = profile_name or cfg.get("active_profile", "default")
-    profiles = cfg.get("profiles", {})
+    profiles = cfg["profiles"]
     if name not in profiles:
-        raise ValueError(f"Profile '{name}' not found in {config_path}. Available: {list(profiles)}")
+        raise ValueError(f"Profile '{name}' not found in {source}. Available: {list(profiles)}")
     prof = profiles[name]
-    # Family schema: {"shared": {...}, "<skill>": {...}} -> flatten for this skill.
-    # Legacy flat profile (all keys at top level) is passed through unchanged.
-    # Calendar entries under "calendars" carry the portable identity
-    # (connector + calendar_name) and MAY carry an optional, skill-managed
-    # `calendar_ref` ({id, captured_by, captured_at, account_hint}; ADR-001).
-    # This builder never reads calendar entries — live calendar resolution is the
-    # SKILL.md runtime's job — so the whole "calendars" dict, including any
-    # `calendar_ref`, passes through this merge untouched. Don't add strict-shape
-    # validation here that would choke on `calendar_ref` (present or absent).
     if "shared" in prof or skill in prof:
         merged = {}
         merged.update(prof.get("shared", {}))
@@ -380,15 +395,34 @@ def load_profile(config_path, profile_name, skill="lodging"):
     return prof, name
 
 
+def load_profile(config_path, profile_name, skill="lodging"):
+    """Thin file-reading wrapper around flatten_profile."""
+    p = Path(config_path)
+    if not p.exists():
+        raise FileNotFoundError(
+            f"{config_path} not found. Run the first-run setup (see SKILL.md / README.md), "
+            f"or copy config.example.json to config.json and edit it."
+        )
+    cfg = json.loads(p.read_text())
+    return flatten_profile(cfg, profile_name, skill=skill, source=str(config_path))
+
+
 def main():
     here = Path(__file__).resolve().parent
+    # Skill-local config first (back-compat), then the plugin root
+    # (<plugin>/skills/<skill>/scripts/ -> three levels up to <plugin>/config.json).
     skill_local = here.parent / "config.json"
-    family_root = here.parent.parent / "config.json"
-    default_config = skill_local if skill_local.exists() else family_root
+    plugin_root = here.parent.parent.parent / "config.json"
+    default_config = skill_local if skill_local.exists() else plugin_root
 
     ap = argparse.ArgumentParser()
     ap.add_argument("--input", help="Path to reservation JSON (default: stdin)")
     ap.add_argument("--config", default=str(default_config), help="Path to config.json")
+    ap.add_argument("--config-json",
+                    help="Config passed inline: the config.json content as a JSON "
+                         "string (no file needed). Wins over --config when both are "
+                         "given. A leading '# ttc-config v1' sentinel line (the "
+                         "consumer paste-blob grammar) is tolerated and stripped.")
     ap.add_argument("--profile", help="Config profile name (overrides active_profile)")
     ap.add_argument("--plan", action="store_true",
                     help="Reconcile mode: also diff the built events against the "
@@ -400,7 +434,20 @@ def main():
     raw = Path(args.input).read_text() if args.input else sys.stdin.read()
     data = json.loads(raw)
     profile_name = data.get("config_profile") or args.profile
-    profile, used = load_profile(args.config, profile_name)
+    if args.config_json is not None:
+        # Inline config wins over --config. Fail with a clear one-line error
+        # (never a traceback) — the caller here is typically a model runtime
+        # that assembled the JSON and needs an actionable message back.
+        try:
+            cfg = json.loads(strip_config_sentinel(args.config_json))
+        except json.JSONDecodeError as e:
+            sys.exit(f"Error: invalid config JSON in --config-json: {e}")
+        try:
+            profile, used = flatten_profile(cfg, profile_name, source="--config-json")
+        except ValueError as e:
+            sys.exit(f"Error: {e}")
+    else:
+        profile, used = load_profile(args.config, profile_name)
     result = build_events(data, profile)
     result["profile_used"] = used
     if args.plan:

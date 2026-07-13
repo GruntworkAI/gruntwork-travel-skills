@@ -1,48 +1,64 @@
 #!/usr/bin/env bash
-# Build a clean, drop-in zip of the travel skills for end users (e.g. Claude
-# Desktop), excluding repo/dev metadata. Source of truth is the repo; this is the
-# product artifact.
+# LEGACY: build a clean, drop-in zip of the travel-skills PLUGIN for users who
+# can't install from the marketplace (the supported path is now
+# `/plugin marketplace add GruntworkAI/gruntwork-travel-skills`). Kept for
+# side-loading / archival; no CI runs this anymore.
 #
 # Usage:
 #   scripts/package.sh [version]
 #
-# version defaults to the latest git tag (or "dev" if none). Output goes to
+# version defaults to the plugin manifest's version (plugin.json), falling back
+# to "dev" if it can't be read. Output goes to
 # dist/gruntwork-travel-skills-<version>.zip.
 #
-# What ships:  README.md, LICENSE, config.example.json, core/, and each skill dir.
-# What does NOT ship: .git/, .github/, .claude/, CLAUDE.md, dist/, docs/ (dev-only).
+# What ships: the plugin dir (plugins/gruntwork-travel-skills/) — its
+# .claude-plugin/plugin.json manifest, config.example.json, config-builder.html,
+# core/, and skills/ — plus the repo-root README.md and LICENSE, so the zip
+# drops in as a plugin.
+# What does NOT ship: .git/, .github/, .claude/, CLAUDE.md, dist/, docs/, tests/.
 
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
 
-version="${1:-$(git describe --tags --abbrev=0 2>/dev/null || echo dev)}"
+version="${1:-v$(python3 -c "import json;print(json.load(open('plugins/gruntwork-travel-skills/.claude-plugin/plugin.json'))['version'])" 2>/dev/null || echo dev)}"
 name="gruntwork-travel-skills"
+plugin_dir="plugins/$name"
 stage="$(mktemp -d)"
 out_dir="$repo_root/dist"
 out="$out_dir/${name}-${version}.zip"
 
-# The exact set an installer needs — keep this list explicit, not exclusion-based,
-# so nothing dev-only leaks in by accident.
+# The exact set an installer needs, relative to the plugin dir — keep this list
+# explicit, not exclusion-based, so nothing dev-only leaks in by accident.
 include=(
-  "README.md"
-  "LICENSE"
+  ".claude-plugin/plugin.json"
   "config.example.json"
+  "config-builder.html"
   "core"
-  "flights-to-calendar"
-  "lodging-to-calendar"
+  "skills/flights-to-calendar"
+  "skills/lodging-to-calendar"
 )
 
 dest="$stage/$name"
 mkdir -p "$dest"
 for path in "${include[@]}"; do
+  if [[ ! -e "$plugin_dir/$path" ]]; then
+    echo "error: expected '$plugin_dir/$path' not found" >&2
+    exit 1
+  fi
+  mkdir -p "$dest/$(dirname "$path")"
+  # -R copies dirs; structure preserved under $dest/<path>
+  cp -R "$plugin_dir/$path" "$dest/$(dirname "$path")/"
+done
+
+# Repo-root docs that ship alongside the plugin content.
+for path in README.md LICENSE; do
   if [[ ! -e "$path" ]]; then
     echo "error: expected '$path' not found in repo root" >&2
     exit 1
   fi
-  # -R copies dirs; trailing structure preserved under $dest/<path>
-  cp -R "$path" "$dest/"
+  cp "$path" "$dest/"
 done
 
 # Belt-and-suspenders: strip anything personal or transient that could ride along

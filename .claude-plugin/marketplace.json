@@ -1,0 +1,26 @@
+{
+  "name": "gruntwork-travel-skills",
+  "owner": {
+    "name": "GruntworkAI",
+    "url": "https://github.com/GruntworkAI"
+  },
+  "metadata": {
+    "description": "Marketplace for the gruntwork-travel-skills plugin: Claude skills that turn travel confirmations into clean, accurate calendar events.",
+    "version": "0.3.0"
+  },
+  "plugins": [
+    {
+      "name": "gruntwork-travel-skills",
+      "description": "A family of Claude skills that turn travel confirmations into clean, accurate calendar events. Flights and lodging today (ground transport planned), sharing one dedicated calendar, one config, one first-run interview.",
+      "version": "0.3.0",
+      "author": {
+        "name": "GruntworkAI",
+        "url": "https://github.com/GruntworkAI"
+      },
+      "homepage": "https://github.com/GruntworkAI/gruntwork-travel-skills",
+      "license": "MIT",
+      "tags": ["travel", "calendar", "flights", "lodging", "google-calendar", "gruntwork"],
+      "source": "./plugins/gruntwork-travel-skills"
+    }
+  ]
+}

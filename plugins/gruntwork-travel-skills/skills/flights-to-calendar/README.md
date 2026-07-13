@@ -4,8 +4,8 @@ Turn flight confirmations into a complete, door-to-door set of calendar events â
 not just the flights, but the ground transport and airport time around them, each
 anchored to the correct local timezone.
 
-Part of [`gruntwork-travel-skills`](../). **Shared setup (dedicated calendar,
-connectors, install, config) lives in the [family README](../README.md).** This
+Part of [`gruntwork-travel-skills`](../../../../). **Shared setup (dedicated calendar,
+connectors, install, config) lives in the [family README](../../../../README.md).** This
 file covers what's specific to flights.
 
 ---
