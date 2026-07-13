@@ -1,10 +1,16 @@
 <!DOCTYPE html>
 <!--
-  gruntwork-travel-skills — config builder (PROTOTYPE, v1 Google-only)
-  Plan: .claude/work/plans/2026-06-22-001-feat-consumer-config-setup-plan.md
-  Single self-contained file. No build step. Works offline via file://.
+  gruntwork-travel-skills — config builder (v1 Google-only)
+  Single self-contained file. No build step. No external resources. Works offline via file://.
   Emits config.json in config.example.json's shape (name-only; no calendar_ref —
   a static page can't know a calendar id; the skill fills that in on first run).
+  Two outputs from the same config object:
+    1. Download config.json — for filesystem installs.
+    2. Paste blob for a claude.ai Project — line 1 is the literal sentinel
+       `# ttc-config v1`, the remainder is the config JSON verbatim (exactly
+       what the build scripts' --config-json accepts; readers strip line 1).
+  The pure emitters live in the marked [ttc-pure-*] block below and are
+  round-trip tested by tests/test_config_builder_roundtrip.py.
 -->
 <html lang="en">
 <head>
@@ -129,6 +135,13 @@
   button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
   button:disabled { opacity: .45; cursor: not-allowed; }
   .filehint { color: var(--ink-2); font-size: 13px; margin-top: 12px; text-align: center; }
+  .altout { border-top: 1px solid var(--line); margin-top: 22px; padding-top: 18px; }
+  .altout textarea {
+    display: block; width: 100%; background: #1d1d1f; color: #e8e8ed; border: none;
+    border-radius: 12px; padding: 16px; margin: 0 0 14px; resize: vertical;
+    font: 13px/1.5 ui-monospace, "SF Mono", Menlo, monospace;
+  }
+  .altout textarea:focus { outline: none; box-shadow: 0 0 0 4px rgba(0,113,227,.15); }
   .soon { font-size: 11px; font-weight: 700; color: var(--ink-2); background: var(--line); border-radius: 6px; padding: 2px 7px; margin-left: 8px; vertical-align: middle; }
 </style>
 </head>
@@ -265,6 +278,15 @@
       <button id="download" class="primary">Download config.json</button>
     </div>
     <p class="filehint">Save it as <b>config.json</b> next to <b>README.md</b>, in the folder you unzipped.</p>
+
+    <div class="altout">
+      <h2>Using claude.ai instead?</h2>
+      <textarea id="blob" readonly rows="7" spellcheck="false" aria-label="Config blob for claude.ai Project"></textarea>
+      <div class="actions">
+        <button id="copyBlob" class="primary">Copy for claude.ai Project</button>
+      </div>
+      <p class="filehint">Paste this into your Travel Project's custom instructions on claude.ai.</p>
+    </div>
   </div>
 
 </div>
@@ -273,26 +295,36 @@
 (function () {
   var $ = function (id) { return document.getElementById(id); };
 
-  function airportsArr() {
-    return $("airports").value.trim().split(/\s+/).filter(Boolean).map(function (a) { return a.toUpperCase(); });
+  // Pure emitters — no DOM inside the markers. Extracted verbatim and driven
+  // under node by tests/test_config_builder_roundtrip.py; keep it that way.
+  // [ttc-pure-start]
+
+  // Canonical sentinel grammar (single source of truth with the build
+  // scripts' --config-json reader): line 1 is this literal, the remainder is
+  // the exact config.json content. Readers strip line 1 and parse the rest.
+  var CONFIG_SENTINEL = "# ttc-config v1";
+
+  function airportsArr(text) {
+    return text.trim().split(/\s+/).filter(Boolean).map(function (a) { return a.toUpperCase(); });
   }
 
-  function buildConfig() {
-    var cal = $("cal").value.trim();
-    var work = $("work").value.trim();
+  // v = plain form-values object (see readForm below) -> config object.
+  function buildConfig(v) {
+    var cal = v.cal.trim();
+    var work = v.work.trim();
     var calendars = { personal: { connector: "google", calendar_name: cal || "REPLACE_ME" } };
     var targets = ["personal"];
     if (work) { calendars.work = { connector: "google", calendar_name: work }; targets.push("work"); }
 
-    var shared = { calendars: calendars, default_targets: targets, home_label: $("homeLabel").value.trim() || "Home" };
+    var shared = { calendars: calendars, default_targets: targets, home_label: v.homeLabel.trim() || "Home" };
 
-    if ($("aa").checked) {
+    if (v.aa) {
       shared.auto_approve = {
         enabled: true,
         calendars: ["personal"],
-        max_events_per_run: parseInt($("aaMax").value, 10) || 20,
-        future_dated_only: $("aaFuture").value === "true",
-        updates_via_marker_only: $("aaMarker").value === "true"
+        max_events_per_run: parseInt(v.aaMax, 10) || 20,
+        future_dated_only: v.aaFuture === "true",
+        updates_via_marker_only: v.aaMarker === "true"
       };
     }
 
@@ -301,20 +333,50 @@
       profiles: { "default": {
         shared: shared,
         flights: {
-          home_airports: airportsArr(),
-          home_to_airport_ride_min: parseInt($("ride").value, 10) || 60,
-          default_ride_min: parseInt($("ride").value, 10) || 60,
-          deplane_to_curb_min: parseInt($("deplane").value, 10) || 30,
-          arrival_cushion_min: parseInt($("cushion").value, 10) || 90,
+          home_airports: airportsArr(v.airports),
+          home_to_airport_ride_min: parseInt(v.ride, 10) || 60,
+          default_ride_min: parseInt(v.ride, 10) || 60,
+          deplane_to_curb_min: parseInt(v.deplane, 10) || 30,
+          arrival_cushion_min: parseInt(v.cushion, 10) || 90,
           layover_max_min: 240,
           layover_ambiguous_max_min: 360,
-          ground_transport_mode: $("ground").value.trim() || "Uber"
+          ground_transport_mode: v.ground.trim() || "Uber"
         },
         lodging: {
-          default_checkin_time: $("checkin").value || "16:00",
-          default_checkout_time: $("checkout").value || "11:00"
+          default_checkin_time: v.checkin || "16:00",
+          default_checkout_time: v.checkout || "11:00"
         }
       } }
+    };
+  }
+
+  // The download artifact: config.json content.
+  function buildConfigJson(cfg) {
+    return JSON.stringify(cfg, null, 2);
+  }
+
+  // The paste artifact: sentinel line + the SAME JSON, verbatim.
+  function buildPasteBlob(cfg) {
+    return CONFIG_SENTINEL + "\n" + buildConfigJson(cfg);
+  }
+  // [ttc-pure-end]
+
+  function readForm() {
+    return {
+      cal: $("cal").value,
+      work: $("work").value,
+      homeLabel: $("homeLabel").value,
+      airports: $("airports").value,
+      cushion: $("cushion").value,
+      ride: $("ride").value,
+      deplane: $("deplane").value,
+      ground: $("ground").value,
+      checkin: $("checkin").value,
+      checkout: $("checkout").value,
+      aa: $("aa").checked,
+      aaMax: $("aaMax").value,
+      aaFuture: $("aaFuture").value,
+      aaMarker: $("aaMarker").value
     };
   }
 
@@ -331,7 +393,9 @@
     $("echoName").textContent = cal || "Travel";
     $("aaOpts").hidden = !$("aa").checked;
 
-    $("preview").textContent = JSON.stringify(buildConfig(), null, 2);
+    var cfg = buildConfig(readForm());
+    $("preview").textContent = buildConfigJson(cfg);
+    $("blob").value = buildPasteBlob(cfg);
 
     var v = validate();
     var el = $("valid");
@@ -339,13 +403,40 @@
     el.textContent = (v.ok ? "✓ " : "⚠ ") + v.msg;
     $("download").disabled = !v.ok;
     $("copy").disabled = !v.ok;
+    $("copyBlob").disabled = !v.ok;
+  }
+
+  // Clipboard with a fallback for file:// contexts where the async clipboard
+  // API is unavailable; the blob is also visible in a textarea for copy-by-hand.
+  function copyText(text, btn, label) {
+    function done() {
+      btn.textContent = "Copied ✓";
+      setTimeout(function () { btn.textContent = label; }, 1500);
+    }
+    function fallback() {
+      var ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.left = "-9999px";
+      document.body.appendChild(ta);
+      ta.select();
+      try { if (document.execCommand("copy")) done(); } catch (e) { /* copy-by-hand remains */ }
+      document.body.removeChild(ta);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done, fallback);
+    } else {
+      fallback();
+    }
   }
 
   $("copy").addEventListener("click", function () {
-    navigator.clipboard.writeText($("preview").textContent).then(function () {
-      $("copy").textContent = "Copied ✓";
-      setTimeout(function () { $("copy").textContent = "Copy"; }, 1500);
-    });
+    copyText($("preview").textContent, $("copy"), "Copy");
+  });
+
+  $("copyBlob").addEventListener("click", function () {
+    copyText($("blob").value, $("copyBlob"), "Copy for claude.ai Project");
   });
 
   $("download").addEventListener("click", function () {
