@@ -146,10 +146,20 @@ them default its final destination to home.
 **5. Defaults.** Offer the standard set (90-min airport cushion, 60-min ride,
 30-min deplane, Uber) and only ask for changes if they want them.
 
-**Persist the config.** Build the full config object from these answers (start
-from `config.example.json`'s shape: calendars, targets, and home label in
-`shared`; home airports and the ride/cushion knobs in `flights`), then write it
-to this surface's sink:
+**Persist the config — sparse, verbatim.** Persist **only what the interview
+actually established**: the `shared` calendars/targets/home label, the
+`calendar_ref` captured on resolve, and any knob the user **explicitly changed**
+(shape per `config.example.json`: calendars/targets/home label in `shared`;
+home airports and ride/cushion knobs in `flights`). Record every value
+**verbatim — exact strings, no case-folding, no reformatting** (`Uber`, never
+`uber`; times exactly as the source gives them). Do **not** materialize
+defaults: a knob the user accepted as-is is **omitted** from the persisted
+config — at read time it falls back per the three-level rule (plugin settings,
+then this file, then `config.example.json`), so writing it here would freeze a
+retyped-from-memory value. Never write knobs for a domain this interview didn't
+configure (a flights interview writes no `lodging` knobs). If a default's text
+is ever needed, copy it from the install's `config.example.json` — never retype
+it from memory. Then write the object to this surface's sink:
 
 - **Claude Code:** write it to `${CLAUDE_PLUGIN_DATA}/config.json`.
   `${CLAUDE_PLUGIN_DATA}` is the plugin's durable data directory
@@ -527,12 +537,22 @@ the metadata convention): the per-segment **marker**
 the within-trip match key; the **booking tag** `[ttc:booking:flight:{LOCATOR}]` groups
 the trip. For each target calendar:
 
-1. **Gather the booking.** Search the calendar for the full booking tag
-   `[ttc:booking:flight:{LOCATOR}]` — include the closing `]`, match by `contains` —
-   over a wide forward window (roughly today−2d … latest new event +400d). The hits are
-   the booking's existing events **E**, wherever their old dates sit. **E** is also the
+1. **Gather the booking — window list + tag match, never a text search.** First pin
+   down the old trip's dates: the change confirmation usually shows the old flights;
+   failing that, use the dates this skill previously wrote (if known from context). If
+   neither is available, **ask the user** ("when did the original trip sit?") — do not
+   guess with a blanket wide window. Then list the calendar with **no text filter** over
+   [earliest old-or-new date −2d … latest old-or-new date +2d] and select the events
+   whose body contains the full booking tag `[ttc:booking:flight:{LOCATOR}]` (closing
+   `]` included). If the tag-matched count looks short (see the delete-scope sanity
+   check in step 4), widen the window and re-list before concluding events are gone.
+   **Never scope the gather with a confirmation/PNR text search** (`fullText:"{LOCATOR}"`
+   or similar): a `Confirmation:` line lives only on flight events, so a text search
+   silently drops the derived ground/airport legs and under-scopes the delete — a live
+   10-event trip once gathered as "2 flights" this way. The tag-matched hits are the
+   booking's existing events **E**, wherever their old dates sit. **E** is also the
    deletion scope: nothing outside this booking is ever a delete candidate.
-2. **Legacy bridge** (only when the tag search is empty and a locator is known). Events
+2. **Legacy bridge** (only when step 1's tag match comes up empty and a locator is known). Events
    written before the booking tag existed won't appear in step 1. First list the whole
    forward window (the same range as step 1) — a `Confirmation:` line lives only on
    flight events, but a flight's derived legs must be gathered too, so
@@ -557,7 +577,12 @@ the trip. For each target calendar:
    recoverable duplicates, never a hole (a removed flight with no replacement). Delete
    only events in the plan's `to_delete` — each provably carries this booking's tag (or
    was a user-confirmed legacy adopt) and dropped out of the itinerary. Never delete a
-   `fromGmail`/foreign event.
+   `fromGmail`/foreign event. **Delete-scope sanity check:** when the old and new sets
+   are both door-to-door for the same trip, their counts should be comparable — a plan
+   that deletes 2 while creating 10 means the gather under-scoped (re-gather with the
+   full window list), not that the old trip was smaller. On a count mismatch without an
+   obvious reason (e.g. a genuinely dropped segment), stop and confirm with the user
+   before deleting.
 
 A first-time or unchanged run still just works: an empty **E** makes everything a
 create; an identical itinerary makes everything an update; deletes only appear when a

@@ -196,3 +196,46 @@ def test_no_userconfig_option_is_marked_sensitive():
     sensitive values can't be read back via ${user_config.*})."""
     flagged = [k for k, opt in _user_config().items() if opt.get("sensitive")]
     assert not flagged, f"needlessly sensitive knob(s): {flagged}"
+
+
+# ---------- reconcile gather + sparse persist (issues #6 / #7) ----------
+
+# Issue #6: a confirmation/PNR text search matches only flight/stay events
+# (the Confirmation: line is absent from derived legs), silently under-scoping
+# the delete. The gather must be a window LIST + client-side tag match, with
+# the window derived from known old/new trip dates (ask the user when unknown,
+# never blanket-list a huge range), plus a delete-scope count sanity check.
+GATHER_LITERALS = [
+    "window list + tag match, never a text search",
+    "Never scope the gather with a confirmation/PNR text search",
+    "do not guess with a blanket wide window",
+    "Delete-scope sanity check:",
+]
+
+# Issue #7: the first-run interview persisted knob values matching neither
+# default source (an invented 15:00 check-in; a case-folded "uber"). Persist
+# must be sparse (only what the interview established) and verbatim.
+PERSIST_LITERALS = [
+    "sparse, verbatim",
+    "no case-folding, no reformatting",
+]
+
+
+def _flattened(path):
+    """Whole file with all whitespace collapsed, so hard-wrapped prose still
+    matches a single-line literal."""
+    return re.sub(r"\s+", " ", path.read_text())
+
+
+@pytest.mark.parametrize("skill", sorted(SKILLS))
+def test_reconcile_gather_forbids_text_search_and_checks_delete_scope(skill):
+    text = _flattened(SKILLS[skill])
+    missing = [lit for lit in GATHER_LITERALS if lit not in text]
+    assert not missing, f"{skill} SKILL.md missing gather-hardening literal(s): {missing}"
+
+
+@pytest.mark.parametrize("skill", sorted(SKILLS))
+def test_persist_rule_is_sparse_and_verbatim(skill):
+    text = _flattened(SKILLS[skill])
+    missing = [lit for lit in PERSIST_LITERALS if lit not in text]
+    assert not missing, f"{skill} SKILL.md missing sparse-persist literal(s): {missing}"
