@@ -1,7 +1,7 @@
 # Dev-only test harness config for gruntwork-travel-skills.
-# NOT shipped in the installer zip — scripts/package.sh uses an explicit allowlist
-# (README, LICENSE, config.example.json, core/, the two skill dirs) and never
-# copies this file or tests/.
+# NOT shipped — a marketplace install ships only plugins/gruntwork-travel-skills/,
+# and the legacy scripts/package.sh zip uses an explicit allowlist (the plugin dir
+# contents + README/LICENSE) that never copies this file or tests/.
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 # importlib mode lets same-named test files coexist across tests/flights and

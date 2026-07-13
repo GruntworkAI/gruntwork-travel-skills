@@ -382,9 +382,11 @@ def load_profile(config_path, profile_name, skill="lodging"):
 
 def main():
     here = Path(__file__).resolve().parent
+    # Skill-local config first (back-compat), then the plugin root
+    # (<plugin>/skills/<skill>/scripts/ -> three levels up to <plugin>/config.json).
     skill_local = here.parent / "config.json"
-    family_root = here.parent.parent / "config.json"
-    default_config = skill_local if skill_local.exists() else family_root
+    plugin_root = here.parent.parent.parent / "config.json"
+    default_config = skill_local if skill_local.exists() else plugin_root
 
     ap = argparse.ArgumentParser()
     ap.add_argument("--input", help="Path to reservation JSON (default: stdin)")

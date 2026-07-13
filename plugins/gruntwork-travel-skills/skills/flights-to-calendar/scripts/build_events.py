@@ -592,11 +592,12 @@ def load_profile(config_path, profile_name, skill="flights"):
 
 def main():
     here = Path(__file__).resolve().parent
-    # Look for config.json skill-locally first (back-compat), then at the repo
-    # root (family layout: gruntwork-travel-skills/config.json shared by all skills).
+    # Look for config.json skill-locally first (back-compat), then at the plugin
+    # root (plugin layout: <plugin>/skills/<skill>/scripts/ -> three levels up to
+    # <plugin>/config.json, shared by all skills).
     skill_local = here.parent / "config.json"
-    family_root = here.parent.parent / "config.json"
-    default_config = skill_local if skill_local.exists() else family_root
+    plugin_root = here.parent.parent.parent / "config.json"
+    default_config = skill_local if skill_local.exists() else plugin_root
 
     ap = argparse.ArgumentParser()
     ap.add_argument("--input", help="Path to itinerary JSON (default: stdin)")

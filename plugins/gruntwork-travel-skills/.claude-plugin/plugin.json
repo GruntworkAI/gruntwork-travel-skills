@@ -1,0 +1,20 @@
+{
+  "name": "gruntwork-travel-skills",
+  "version": "0.3.0",
+  "description": "A family of Claude skills that turn travel confirmations into clean, accurate calendar events. Flights and lodging today (ground transport planned), sharing one dedicated calendar, one config, one first-run interview.",
+  "author": {
+    "name": "GruntworkAI",
+    "url": "https://github.com/GruntworkAI"
+  },
+  "repository": "https://github.com/GruntworkAI/gruntwork-travel-skills",
+  "license": "MIT",
+  "keywords": [
+    "travel",
+    "calendar",
+    "flights",
+    "lodging",
+    "google-calendar",
+    "itinerary",
+    "gruntwork"
+  ]
+}

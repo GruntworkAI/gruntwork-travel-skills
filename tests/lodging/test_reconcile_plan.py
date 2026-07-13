@@ -12,8 +12,9 @@ import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-SCRIPT = REPO_ROOT / "lodging-to-calendar/scripts/build_lodging_events.py"
-CONFIG = REPO_ROOT / "config.example.json"
+PLUGIN_ROOT = REPO_ROOT / "plugins" / "gruntwork-travel-skills"
+SCRIPT = PLUGIN_ROOT / "skills/lodging-to-calendar/scripts/build_lodging_events.py"
+CONFIG = PLUGIN_ROOT / "config.example.json"
 
 
 def _as_existing(build_result):

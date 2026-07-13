@@ -1,6 +1,5 @@
 # gruntwork-travel-skills
 
-[![Latest release](https://img.shields.io/github/v/release/GruntworkAI/gruntwork-travel-skills?label=latest&sort=semver)](https://github.com/GruntworkAI/gruntwork-travel-skills/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 
 A family of Claude skills that turn travel confirmations into clean, accurate
@@ -26,8 +25,8 @@ Published by **GruntworkAI**.
 
 | Skill | Status | What it does |
 |---|---|---|
-| [`flights-to-calendar`](./flights-to-calendar) | available | Flight confirmations → door-to-door events (flights, layovers, airport time, ground transport), each in the correct local timezone |
-| [`lodging-to-calendar`](./lodging-to-calendar) | available | Hotels, Airbnbs, or a friend/family stay → all-day "where am I" span (+ timed check-in/out for hotels), in local time |
+| [`flights-to-calendar`](./plugins/gruntwork-travel-skills/skills/flights-to-calendar) | available | Flight confirmations → door-to-door events (flights, layovers, airport time, ground transport), each in the correct local timezone |
+| [`lodging-to-calendar`](./plugins/gruntwork-travel-skills/skills/lodging-to-calendar) | available | Hotels, Airbnbs, or a friend/family stay → all-day "where am I" span (+ timed check-in/out for hotels), in local time |
 | `cars-to-calendar` | planned | Rental car pickups / returns |
 
 Each skill has its own `SKILL.md` and `README.md` with domain-specific detail.
@@ -58,17 +57,30 @@ See [Work / Outlook calendars](#work--outlook-calendars) for how Outlook fits in
 
 ### 3. Install
 
-**Claude Desktop (drop-in):** download the latest
-`gruntwork-travel-skills-vX.Y.Z.zip` from the
-[Releases page](https://github.com/GruntworkAI/gruntwork-travel-skills/releases) —
-it contains just the skills, setup, and config template (no git or dev metadata) —
-and unzip it where Desktop loads skills.
+The repo is its own plugin marketplace — one add, and updates arrive through the
+native plugin mechanism (no zips to download).
 
-**Claude Code / OpenClaw / ZeroClaw (filesystem runtimes):** clone the repo where
-your runtime loads skills. The skills live in sibling directories
-(`flights-to-calendar/`, etc.); the shared `config.json` lives at the repo root.
-See [Running in OpenClaw / ZeroClaw](#running-in-openclaw--zeroclaw) below for the
-self-hosted specifics.
+**Claude Code:**
+
+```
+/plugin marketplace add GruntworkAI/gruntwork-travel-skills
+/plugin install gruntwork-travel-skills
+```
+
+Later, `/plugin update gruntwork-travel-skills` picks up new versions.
+
+**Claude app (claude.ai / Desktop / mobile):** Settings → Customize → Plugins →
+Add marketplace, enter `GruntworkAI/gruntwork-travel-skills`, then install the
+`gruntwork-travel-skills` plugin from it.
+
+**OpenClaw / ZeroClaw (self-hosted filesystem runtimes):** clone the repo and
+point your runtime at the plugin's skills under
+`plugins/gruntwork-travel-skills/skills/` (`flights-to-calendar/`, etc.); the
+shared `config.json` lives at the plugin root
+(`plugins/gruntwork-travel-skills/config.json`). See
+[Running in OpenClaw / ZeroClaw](#running-in-openclaw--zeroclaw) below for the
+self-hosted specifics. If you need a drop-in copy without git,
+`scripts/package.sh` (legacy) still builds a clean zip of the plugin.
 
 ### 4. Configure (once, shared by every skill)
 
@@ -190,27 +202,27 @@ breach a guardrail stops and reports instead of writing.
 
 ```
 gruntwork-travel-skills/
-  README.md            <- you are here (shared setup)
-  LICENSE              <- MIT
-  .gitignore           <- ignores config.json
-  config.example.json  <- template (committed)
-  config.json          <- your values (gitignored; you create)
-  core/                <- shared spine (placeholder; see core/README.md)
-  flights-to-calendar/
-    SKILL.md
-    README.md
-    scripts/
-  lodging-to-calendar/
-    SKILL.md
-    README.md
-    scripts/
-  scripts/package.sh   <- repo tooling: builds the Desktop installer zip (not shipped)
-  .github/workflows/   <- repo tooling: cuts a Release on a vX.Y.Z tag (not shipped)
+  README.md                          <- you are here (shared setup)
+  LICENSE                            <- MIT
+  .gitignore                         <- ignores config.json
+  .claude-plugin/
+    marketplace.json                 <- marketplace index (this repo IS the marketplace)
+  plugins/
+    gruntwork-travel-skills/         <- the plugin (what an install ships)
+      .claude-plugin/plugin.json     <- plugin manifest (name, version)
+      config.example.json            <- template (committed)
+      config.json                    <- your values (gitignored; you create)
+      core/                          <- shared spine (placeholder; see core/README.md)
+      skills/
+        flights-to-calendar/         <- SKILL.md + README.md + scripts/
+        lodging-to-calendar/         <- SKILL.md + README.md + scripts/
+  scripts/package.sh                 <- legacy repo tooling: builds a side-load zip (not shipped)
+  tests/                             <- dev-only test harness (not shipped)
 ```
 
-The Desktop installer zip (from Releases) contains only the skills, `README.md`,
-`LICENSE`, `config.example.json`, and `core/` — the repo tooling above and the
-`.claude/` working directory are stripped out.
+A marketplace install ships the plugin directory only. The legacy side-load zip
+(`scripts/package.sh`) contains the plugin content plus `README.md` and `LICENSE`
+— the repo tooling above and the `.claude/` working directory are stripped out.
 
 ---
 

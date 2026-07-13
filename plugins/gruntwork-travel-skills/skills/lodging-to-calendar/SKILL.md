@@ -54,7 +54,7 @@ events.
 
 ### 0a. First run
 
-Same family config as the other skills (repo-root `config.json`, gitignored). If
+Same family config as the other skills (plugin-root `config.json`, gitignored). If
 missing / `REPLACE_ME` / no calendars, run the **shared first-run interview**
 (canonical in `flights-to-calendar/SKILL.md` step 0a — calendar-first list-and-pick,
 the dedicated-calendar promise, Google-only) to fill the `shared` section. Lodging
@@ -63,7 +63,8 @@ adds a `lodging` section with `default_checkin_time` and `default_checkout_time`
 
 ### 0. Load config and resolve targets (a hard gate)
 
-Read the repo-root `config.json`; this skill uses `shared` merged with `lodging`.
+Read the plugin-root `config.json` (the directory above `skills/`); this skill
+uses `shared` merged with `lodging`.
 (`build_lodging_events.py` does the merge and accepts a legacy flat profile.)
 
 **Discover the calendar tools by capability shape, not by name** (this SKILL.md

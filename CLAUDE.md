@@ -15,16 +15,26 @@ the installer/end-user experience, not just our dev loop.
 
 ## Layout
 
+The repo is a **self-contained single-plugin marketplace**: the root
+`marketplace.json` indexes one plugin, and the plugin dir is what an install
+ships (Claude Code and the claude.ai consumer app both install from it).
+
 ```
-README.md            # shared setup (the family-level entry point)
-LICENSE              # MIT
-config.example.json  # template (committed)
-config.json          # personal values (GITIGNORED — never commit)
-core/                # shared spine, intentionally empty until a 3rd skill (rule of three)
-flights-to-calendar/ # SKILL.md + README.md + scripts/build_events.py
-lodging-to-calendar/ # SKILL.md + README.md + scripts/build_lodging_events.py
-docs/                # reference docs (for users/deployers)
-.claude/work/        # plans, sessions, todos (for developers — not shipped intent)
+README.md                        # shared setup (the family-level entry point)
+LICENSE                          # MIT
+.claude-plugin/marketplace.json  # marketplace index (one plugin entry)
+plugins/gruntwork-travel-skills/ # THE PLUGIN — everything an install ships
+  .claude-plugin/plugin.json     # plugin manifest (name, version, license)
+  config.example.json            # template (committed)
+  config.json                    # personal values (GITIGNORED — never commit)
+  core/                          # shared spine, intentionally empty until a 3rd skill (rule of three)
+  skills/
+    flights-to-calendar/         # SKILL.md + README.md + scripts/build_events.py
+    lodging-to-calendar/         # SKILL.md + README.md + scripts/build_lodging_events.py
+scripts/package.sh               # LEGACY side-load zip builder (not the install path)
+tests/                           # dev-only pytest harness (not shipped)
+docs/                            # reference docs (for users/deployers)
+.claude/work/                    # plans, sessions, todos (for developers — not shipped intent)
 ```
 
 ## Invariants (do not break)
@@ -57,48 +67,33 @@ docs/                # reference docs (for users/deployers)
 - This is a public repo — run `/run-scan-secrets` before pushing changes that touch
   config or scripts.
 
-## Releases & packaging (how the Desktop zip ships)
+## Releases & packaging (marketplace-native)
 
-The repo is the source of truth; the **product artifact** is a clean installer zip
-attached to a GitHub Release. Two pieces:
+The repo is the source of truth **and** the distribution channel: users add the
+marketplace (`/plugin marketplace add GruntworkAI/gruntwork-travel-skills` in
+Claude Code; Settings → Customize → Plugins → Add marketplace in the consumer
+app) and install the plugin from it. Updates flow through the native
+`/plugin update` mechanism — merging to `main` with a bumped version IS the
+release. The old tag-driven zip release (`.github/workflows/release.yml`) is
+retired and removed.
 
-- **`scripts/package.sh [version]`** — builds `dist/gruntwork-travel-skills-<version>.zip`
-  containing *only* what an installer needs: `README.md`, `LICENSE`,
-  `config.example.json`, `core/`, and the two skill dirs. It uses an **explicit
-  allowlist** (not exclusions) so dev/git metadata can't leak. Excluded by design:
-  `.git/`, `.github/`, `.claude/`, `CLAUDE.md`, `docs/`, `dist/`, and any stray
-  `config.json` / `__pycache__` / `.DS_Store`. `dist/` is gitignored — built zips
-  are never committed.
-- **`.github/workflows/release.yml`** — triggers on a `v*` tag push, runs
-  `package.sh "$GITHUB_REF_NAME"`, then `gh release create` with the zip attached
-  and auto-generated notes (`permissions: contents: write`).
+### Cutting a release (version-bump mechanism)
 
-### Cutting a release (the tag mechanism)
+**Invariant: version bumps touch `plugins/gruntwork-travel-skills/.claude-plugin/plugin.json`
++ `.claude-plugin/marketplace.json` + `README.md` together** (the marketplace
+index is what clients read for updates — a plugin.json-only bump looks stale to
+`/plugin update`). Bump all in the same commit, merge to `main`, done.
 
-A release is driven entirely by pushing an annotated tag — do **not** hand-build or
-upload zips:
+### Legacy side-load zip
 
-```bash
-# from main, after the release commit is merged:
-git tag -a vX.Y.Z -m "vX.Y.Z — <summary>"
-git push origin vX.Y.Z          # this push is what fires the workflow
-```
-
-Then verify the run and asset:
-
-```bash
-gh run list --limit 3                    # confirm the Release run succeeded
-gh release view vX.Y.Z --json assets     # confirm the zip is attached
-```
-
-Rules:
-- **Tag from `main`** only, after the release PR is merged (the workflow checks out
-  the tagged commit; the packaging script + skill content must already be on it).
-- **Tag name must be `vX.Y.Z`** (semver, `v` prefix) — the `v*` filter and the asset
-  filename both depend on it.
-- If a release is wrong, fix forward with a new patch tag; don't rewrite a published
-  tag.
-- Before tagging, sanity-check locally with `scripts/package.sh vX.Y.Z` and inspect
-  the printed file list — it should match the allowlist above and contain no
-  personal data (synthetic examples only; see the personal-data lesson in the
-  migration session note).
+- **`scripts/package.sh [version]`** — LEGACY, kept for side-loading into
+  runtimes without marketplace support (OpenClaw / ZeroClaw). Builds
+  `dist/gruntwork-travel-skills-<version>.zip` containing the **plugin dir**
+  (`.claude-plugin/plugin.json`, `config.example.json`, `core/`, `skills/`) plus
+  `README.md` and `LICENSE`, so the zip drops in as a plugin. It uses an
+  **explicit allowlist** (not exclusions) so dev/git metadata can't leak.
+  Excluded by design: `.git/`, `.github/`, `.claude/`, `CLAUDE.md`, `docs/`,
+  `dist/`, `tests/`, and any stray `config.json` / `__pycache__` / `.DS_Store`.
+  `dist/` is gitignored — built zips are never committed. If you run it,
+  inspect the printed file list: no dev artifacts, no personal data (synthetic
+  examples only; see the personal-data lesson in the migration session note).

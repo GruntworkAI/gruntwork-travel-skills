@@ -154,7 +154,8 @@ ask to reconfigure. After config exists, continue to step 0.
 ### 0. Load config and resolve targets (a hard gate)
 
 Read `config.json` (a keyed map of profiles; use `active_profile` unless told
-otherwise). It lives at the repo root and is shared by the skill family: each
+otherwise). It lives at the plugin root (the directory above `skills/`) and is
+shared by the skill family: each
 profile has a `shared` section (calendar names, default targets, home label) plus
 a per-skill `flights` section (home airports, the ground/cushion defaults). This
 skill uses `shared` merged with `flights`. (`build_events.py` does this merge for
