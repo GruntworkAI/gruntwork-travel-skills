@@ -11,8 +11,9 @@
 # dist/gruntwork-travel-skills-<version>.zip.
 #
 # What ships: the plugin dir (plugins/gruntwork-travel-skills/) — its
-# .claude-plugin/plugin.json manifest, config.example.json, core/, and skills/ —
-# plus the repo-root README.md and LICENSE, so the zip drops in as a plugin.
+# .claude-plugin/plugin.json manifest, config.example.json, config-builder.html,
+# core/, and skills/ — plus the repo-root README.md and LICENSE, so the zip
+# drops in as a plugin.
 # What does NOT ship: .git/, .github/, .claude/, CLAUDE.md, dist/, docs/, tests/.
 
 set -euo pipefail
@@ -32,6 +33,7 @@ out="$out_dir/${name}-${version}.zip"
 include=(
   ".claude-plugin/plugin.json"
   "config.example.json"
+  "config-builder.html"
   "core"
   "skills/flights-to-calendar"
   "skills/lodging-to-calendar"
