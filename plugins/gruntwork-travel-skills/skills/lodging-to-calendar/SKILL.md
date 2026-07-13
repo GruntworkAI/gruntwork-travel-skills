@@ -66,9 +66,16 @@ dedicated-calendar promise, Google-only) to fill the `shared` section. Lodging
 adds a `lodging` section with `default_checkin_time` and
 `default_checkout_time` (used only for hotel/Airbnb stays).
 
-**Persist the config to this surface's write sink:**
+**Persist the config to this surface's write sink — sparse, verbatim.** Persist
+only what the interview actually established (calendars/targets/home label,
+`calendar_ref`, knobs the user explicitly changed), every value recorded
+**verbatim — exact strings, no case-folding, no reformatting**. Omit knobs the
+user accepted as defaults (they flow at read time from plugin settings or
+`config.example.json`), and never write knobs for a domain this interview
+didn't configure (a lodging interview writes no `flights` knobs). The full rule
+is specified in the flights step 0a (the canonical interview).
 
-- **Claude Code:** write the full object to `${CLAUDE_PLUGIN_DATA}/config.json`
+- **Claude Code:** write the object to `${CLAUDE_PLUGIN_DATA}/config.json`
   — the plugin's durable data directory (`~/.claude/plugins/data/<plugin>/`),
   auto-created on first reference and persistent across `/plugin update` and
   reinstalls. Never write config into `${CLAUDE_PLUGIN_ROOT}` or `~/.claude/plugins/cache` — the install dir is replaced on every update, so anything saved there is silently lost.
@@ -363,11 +370,18 @@ convention): the per-stay **marker** `[ttc:lodging:{CITY}:{CHECKIN_DATE}]` (+ `:
 city) is the match key; the **booking tag** `[ttc:booking:lodging:{LOCATOR}]` groups the
 stay. For each target calendar:
 
-1. **Gather the booking.** Search the calendar for the full booking tag
-   `[ttc:booking:lodging:{LOCATOR}]` — closing `]` included, `contains` match — over the
-   stay window (a generous forward range). The hits are the stay's existing events **E**
-   and the deletion scope; nothing outside this booking is ever a delete candidate.
-2. **Legacy bridge** (only when the tag search is empty and a locator is known). Events
+1. **Gather the booking — window list + tag match, never a text search.** First pin
+   down the old stay's dates: the change confirmation usually shows them; failing that,
+   use the dates this skill previously wrote (if known from context). If neither is
+   available, **ask the user** — do not guess with a blanket wide window. Then list the
+   calendar with **no text filter** over [earliest old-or-new date −2d … latest
+   old-or-new date +2d] and select the events whose body contains the full booking tag
+   `[ttc:booking:lodging:{LOCATOR}]` (closing `]` included). **Never scope the gather
+   with a confirmation/PNR text search**: a `Confirmation:` line lives only on the stay
+   event, so a text search drops the derived check-in/out events and under-scopes the
+   delete. The tag-matched hits are the stay's existing events **E** and the deletion
+   scope; nothing outside this booking is ever a delete candidate.
+2. **Legacy bridge** (only when step 1's tag match comes up empty and a locator is known). Events
    written before the booking tag existed won't appear in step 1. Pass the **full
    stay-window event list** and the locator to `gather_legacy_existing`: it finds the
    stay's events by their `Confirmation: {LOCATOR}` line and — via its domain guard —
@@ -383,6 +397,11 @@ stay. For each target calendar:
 4. **Propose** the update/add/remove sections (step 3), then execute **update, then
    create, then delete last** — a mid-run failure leaves recoverable duplicates, never a
    hole. Delete only events in the plan's `to_delete`; never a `fromGmail`/foreign event.
+   **Delete-scope sanity check:** when the old and new sets describe the same-shape stay,
+   their counts should be comparable — deleting 1 while creating 3 means the gather
+   under-scoped (widen the window and re-list), not that the old stay was smaller. On a
+   count mismatch without an obvious reason, stop and confirm with the user before
+   deleting.
 
 A first-time or unchanged run still just works: an empty **E** is all creates; an
 identical stay is all updates. When no booking tag could be written (no confirmation,

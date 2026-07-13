@@ -6,13 +6,13 @@
   },
   "metadata": {
     "description": "Marketplace for the gruntwork-travel-skills plugin: Claude skills that turn travel confirmations into clean, accurate calendar events.",
-    "version": "0.3.0"
+    "version": "0.3.1"
   },
   "plugins": [
     {
       "name": "gruntwork-travel-skills",
       "description": "A family of Claude skills that turn travel confirmations into clean, accurate calendar events. Flights and lodging today (ground transport planned), sharing one dedicated calendar, one config, one first-run interview.",
-      "version": "0.3.0",
+      "version": "0.3.1",
       "author": {
         "name": "GruntworkAI",
         "url": "https://github.com/GruntworkAI"
