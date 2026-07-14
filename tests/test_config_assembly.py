@@ -28,6 +28,7 @@ CONFIG_EXAMPLE = PLUGIN_ROOT / "config.example.json"
 SKILL_MDS = {
     "flights": PLUGIN_ROOT / "skills" / "flights-to-calendar" / "SKILL.md",
     "lodging": PLUGIN_ROOT / "skills" / "lodging-to-calendar" / "SKILL.md",
+    "cars": PLUGIN_ROOT / "skills" / "cars-to-calendar" / "SKILL.md",
 }
 
 # ---------------------------------------------------------------------------
@@ -50,6 +51,8 @@ SECTION_FOR_KEY = {
     "ground_transport_mode": "flights",
     "default_checkin_time": "lodging",
     "default_checkout_time": "lodging",
+    "return_cushion_min": "cars",
+    "loyalty": "cars",
 }
 
 # Representative userConfig-derived values. `home_airports` and

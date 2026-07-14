@@ -163,13 +163,15 @@ with this exact key → section mapping (the family table — identical in
 | `ground_transport_mode` | `flights.ground_transport_mode` |
 | `default_checkin_time` | `lodging.default_checkin_time` |
 | `default_checkout_time` | `lodging.default_checkout_time` |
+| `return_cushion_min` | `cars.return_cushion_min` |
+| `loyalty` | `cars.loyalty` |
 
-Assembly rules, all binding: wrap the three sections as
+Assembly rules, all binding: wrap the sections as
 `{"active_profile": "default", "profiles": {"default": {"shared": {...},
-"flights": {...}, "lodging": {...}}}}`. `home_airports` and
-`auto_approve_calendars` are multi-value string options — they arrive as
-**arrays of strings**; keep them as arrays (never join into one string, never
-split a string). The `auto_approve_*` scalars are **reassembled into one
+"flights": {...}, "lodging": {...}, "cars": {...}}}}`. `home_airports`,
+`auto_approve_calendars`, and `loyalty` are multi-value string options — they
+arrive as **arrays of strings**; keep them as arrays (never join into one string,
+never split a string). The `auto_approve_*` scalars are **reassembled into one
 `auto_approve` object under `shared`** with the prefix stripped. Knob
 fallback is **three-level**: a knob set in plugin settings (`user_config`)
 wins; a knob unset there takes its value from
