@@ -1,0 +1,17 @@
+{
+  "rentals": [
+    {
+      "company": "Hertz",
+      "pickup_city": "Salt Lake City",
+      "pickup_location": "SLC Airport",
+      "return_city": "Denver",
+      "return_location": "DEN Airport",
+      "tz": "America/Denver",
+      "pickup_date": "2026-08-04",
+      "pickup_time": "10:30",
+      "return_date": "2026-08-08",
+      "return_time": "15:00",
+      "confirmation": "H3ZQ9X"
+    }
+  ]
+}

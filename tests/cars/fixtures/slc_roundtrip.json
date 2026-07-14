@@ -1,0 +1,15 @@
+{
+  "rentals": [
+    {
+      "company": "Avis",
+      "pickup_city": "Salt Lake City",
+      "pickup_location": "SLC Airport",
+      "tz": "America/Denver",
+      "pickup_date": "2026-09-01",
+      "pickup_time": "09:00",
+      "return_date": "2026-09-04",
+      "return_time": "12:00",
+      "confirmation": "av 1234"
+    }
+  ]
+}
