@@ -96,6 +96,26 @@ def test_loyalty_no_match_omits_line(cars_mod, cars_profile, load_fixture):
     assert all("Loyalty:" not in e["write"]["description"] for e in result["events"])
 
 
+def test_loyalty_matches_on_word_boundary_not_substring(cars_mod, cars_profile, load_fixture):
+    """A company name that is a substring of an unrelated program word must NOT
+    match: National (Car Rental) vs an 'International Emerald Club' entry."""
+    data = copy.deepcopy(load_fixture("cars/fixtures/slc_den_oneway.json"))
+    data["rentals"][0]["company"] = "National"
+    profile = dict(cars_profile, loyalty=["International Emerald Club:0007"])
+    result = cars_mod.build_events(data, profile)
+    assert all("Loyalty:" not in e["write"]["description"] for e in result["events"])
+    # ...but a real National entry still matches.
+    profile2 = dict(cars_profile, loyalty=["National Emerald Club:1234"])
+    result2 = cars_mod.build_events(data, profile2)
+    assert "Loyalty: National Emerald Club:1234" in result2["events"][0]["write"]["description"]
+
+
+def test_loyalty_lands_on_all_three_events(cars_mod, cars_profile, load_fixture):
+    profile = dict(cars_profile, loyalty=["Hertz Gold:1"])
+    result = cars_mod.build_events(load_fixture("cars/fixtures/slc_den_oneway.json"), profile)
+    assert all("Loyalty: Hertz Gold:1" in e["write"]["description"] for e in result["events"])
+
+
 def test_per_rental_loyalty_overrides_config(cars_mod, cars_profile, load_fixture):
     data = copy.deepcopy(load_fixture("cars/fixtures/slc_den_oneway.json"))
     data["rentals"][0]["loyalty"] = "Hertz Manual:0001"
@@ -165,3 +185,86 @@ def test_return_before_pickup_warns(cars_mod, cars_profile, load_fixture):
     data["rentals"][0]["return_date"] = "2026-08-01"
     result = cars_mod.build_events(data, cars_profile)
     assert any("before pickup" in w for w in result["warnings"])
+
+
+def test_negative_cushion_is_clamped_to_zero(cars_mod, cars_profile, load_fixture):
+    """A negative cushion must not push the return later or wrap the time; it
+    clamps to 0 (no shift, no needs_input note)."""
+    profile = dict(cars_profile, return_cushion_min=-30)
+    result = cars_mod.build_events(load_fixture("cars/fixtures/slc_den_oneway.json"), profile)
+    ret = _by_kind(result)["return"]
+    assert ret["write"]["startTime"] == "2026-08-08T15:00:00"
+    assert result["needs_input"] == []
+
+
+def test_late_night_pickup_end_rolls_to_next_day(cars_mod, cars_profile, load_fixture):
+    """A 23:45 pickup ends 00:15 the NEXT day, not 00:15 the same day (which
+    would be end < start and rejected by calendar backends)."""
+    data = copy.deepcopy(load_fixture("cars/fixtures/slc_den_oneway.json"))
+    data["rentals"][0]["pickup_time"] = "23:45"
+    result = cars_mod.build_events(data, cars_profile)
+    pickup = _by_kind(result)["pickup"]
+    assert pickup["write"]["startTime"] == "2026-08-04T23:45:00"
+    assert pickup["write"]["endTime"] == "2026-08-05T00:15:00"
+
+
+def test_late_night_return_end_rolls_to_next_day(cars_mod, cars_profile, load_fixture):
+    data = copy.deepcopy(load_fixture("cars/fixtures/slc_den_oneway.json"))
+    data["rentals"][0]["return_time"] = "23:50"
+    result = cars_mod.build_events(data, cars_profile)
+    ret = _by_kind(result)["return"]
+    assert ret["write"]["startTime"] == "2026-08-08T23:50:00"
+    assert ret["write"]["endTime"] == "2026-08-09T00:20:00"
+
+
+def test_degenerate_user_locator_yields_no_tag(cars_mod, cars_profile, load_fixture):
+    """A bare 'u-' (no slug payload) must not emit a collidable blank tag."""
+    data = copy.deepcopy(load_fixture("cars/fixtures/slc_den_oneway.json"))
+    data["rentals"][0].pop("confirmation")
+    data["booking_locator"] = "u-"
+    result = cars_mod.build_events(data, cars_profile)
+    assert result["booking_tag"] is None
+
+
+def test_whitespace_confirmation_yields_no_tag(cars_mod, cars_profile, load_fixture):
+    """A whitespace-only confirmation normalizes to '' and must not emit a blank
+    '[ttc:booking:car:]' tag that could collide across bookings."""
+    data = copy.deepcopy(load_fixture("cars/fixtures/slc_den_oneway.json"))
+    data["rentals"][0]["confirmation"] = "   "
+    result = cars_mod.build_events(data, cars_profile)
+    assert result["booking_tag"] is None
+
+
+def test_empty_rentals_builds_nothing(cars_mod, cars_profile):
+    result = cars_mod.build_events({"rentals": []}, cars_profile)
+    assert result["events"] == []
+    assert result["expected_count"] == 0
+    assert result["booking_tag"] is None
+
+
+def _two_rentals(load_fixture, second_conf="AV5678"):
+    data = copy.deepcopy(load_fixture("cars/fixtures/slc_den_oneway.json"))
+    second = copy.deepcopy(data["rentals"][0])
+    second.update(company="Avis", pickup_city="Denver", pickup_location="DEN Airport",
+                  return_city="Denver", return_location="DEN Airport",
+                  pickup_date="2026-08-10", return_date="2026-08-12", confirmation=second_conf)
+    data["rentals"].append(second)
+    return data
+
+
+def test_multi_rental_builds_six_events(cars_mod, cars_profile, load_fixture):
+    result = cars_mod.build_events(_two_rentals(load_fixture), cars_profile)
+    assert result["expected_count"] == 6
+    assert len(result["markers"]) == 6
+
+
+def test_multi_rental_same_confirmation_single_tag(cars_mod, cars_profile, load_fixture):
+    result = cars_mod.build_events(_two_rentals(load_fixture, second_conf="H3ZQ9X"), cars_profile)
+    assert result["booking_tag"] == "[ttc:booking:car:H3ZQ9X]"
+
+
+def test_multi_rental_different_confirmations_no_tag(cars_mod, cars_profile, load_fixture):
+    """Two rentals with distinct confirmations have no single locator -> no tag,
+    reconcile falls back to per-rental marker only."""
+    result = cars_mod.build_events(_two_rentals(load_fixture), cars_profile)
+    assert result["booking_tag"] is None

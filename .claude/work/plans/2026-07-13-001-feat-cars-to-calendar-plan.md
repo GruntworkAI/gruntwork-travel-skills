@@ -137,6 +137,8 @@ Two `cars`-section knobs, both within `userConfig`'s scalar/multiple-string cons
 
 Both map flatly into the `cars` section via the step-0 assembly table (`car_loyalty` → `cars.loyalty`, `return_cushion_min` → `cars.return_cushion_min`), and both key names are unique across the existing flights/lodging knobs (no collision).
 
+> **Shipped as `loyalty`, not `car_loyalty`.** During implementation the loyalty knob was renamed to the bare `loyalty` (field `cars.loyalty`) so the userConfig key matches its config-section field name — the family's mapping-pin test (`SECTION_FOR_KEY`) requires `key == section-field`, which `car_loyalty → cars.loyalty` would have violated. No collision exists (flights loyalty lives in input JSON, not config). References to `car_loyalty` in KTD3 and U5 below read `loyalty` as shipped.
+
 **KTD4 — Interview delegation extends cleanly (resolves deferred Q4).**
 Yes — the third confirmation proves the pattern, it doesn't strain it. Cars delegates the `shared` interview to flights' canonical step-0a (calendar-first list-and-pick, dedicated-calendar promise, Google-only), then appends its own `cars`-section knob questions — exactly as lodging appends its check-in/out-time questions. Because a rental confirmation always states pickup/return times, cars asks **nothing time-related**; the only cars-specific interview touches are the optional `return_cushion_min` and `car_loyalty`, both defaulted, so the interview often adds zero cars-specific questions. Persistence is sparse/verbatim per the family rule (a cars interview writes no flights/lodging knobs).
 

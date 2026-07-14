@@ -94,8 +94,13 @@ def at(date_str, time_str):
 def add_days(date_str, n):
     return (datetime.fromisoformat(date_str).date() + timedelta(days=n)).isoformat()
 
-def plus_30(hhmm):
-    return (datetime.strptime(hhmm, "%H:%M") + timedelta(minutes=30)).strftime("%H:%M")
+def plus_30_end(date_str, time_str):
+    """End of a 30-minute block starting at date/time, as a full ISO timestamp,
+    rolling the date if the block crosses midnight (a 23:45 pickup ends
+    00:15 the NEXT day — not 00:15 the same day, which would be end < start and
+    is rejected by some calendar backends)."""
+    start = datetime.fromisoformat(f"{date_str}T{time_str}:00")
+    return (start + timedelta(minutes=30)).strftime("%Y-%m-%dT%H:%M:00")
 
 def shift_earlier(time_str, minutes):
     """Move a HH:MM time earlier by `minutes`, clamped to 00:00 (never crosses to
@@ -118,7 +123,10 @@ def resolve_loyalty(r, profile):
         return None
     for entry in profile.get("loyalty", []) or []:
         program = str(entry).split(":", 1)[0].strip().lower()
-        if company in program:
+        # Word-boundary match, not raw containment: "National" must not match
+        # "International Emerald Club" (substring) yet must match "National
+        # Emerald Club" and "Hertz" -> "Hertz Gold Plus Rewards".
+        if re.search(r"\b" + re.escape(company) + r"\b", program):
             return entry
     return None
 
@@ -187,10 +195,22 @@ def resolve_booking_locator(data, rentals):
     the domain guard clean."""
     explicit = data.get("booking_locator")
     if explicit:
-        return canonical_locator(explicit)
+        canon = canonical_locator(explicit)
+        # Reject a degenerate locator with no alphanumeric payload (a bare "u-",
+        # a whitespace confirmation that normalizes to ""). Left unguarded it
+        # would emit a blank, collidable tag like "[ttc:booking:car:]" that a
+        # later reconcile could match against an UNRELATED booking's events and
+        # over-scope a delete. Symmetric with user_named_locator's empty-slug guard.
+        payload = canon[2:] if canon.startswith("u-") else canon
+        return canon if any(c.isalnum() for c in payload) else None
     # Normalize BEFORE de-duping, so the same confirmation in different case or
-    # whitespace across rentals doesn't read as two distinct locators.
-    confs = {normalize_locator(r["confirmation"]) for r in rentals if r.get("confirmation")}
+    # whitespace across rentals doesn't read as two distinct locators. Drop
+    # confirmations that normalize to empty (a whitespace-only value) so they
+    # never resolve to a blank tag.
+    confs = {
+        n for r in rentals
+        if r.get("confirmation") and (n := normalize_locator(r["confirmation"]))
+    }
     if len(confs) == 1:
         return next(iter(confs))
     return None
@@ -199,7 +219,14 @@ def plan_reconcile(new_events, existing):
     """Diff a freshly built event set against the booking's existing calendar events
     and return {"to_update", "to_create", "to_delete"} (ADR-002 D2/D4). `existing` is
     [{"marker", "event_id"}] gathered by a domain-scoped booking-tag search, so a
-    delete candidate is provably an event of this booking that dropped out."""
+    delete candidate is provably an event of this booking that dropped out.
+
+    Defense-in-depth: the family invariant is "a skill touches only its own
+    markers." `existing` is caller-supplied, so drop any non-car entry before
+    diffing — a caller/model over-gather can never put a flight or lodging
+    event_id into `to_delete`, keeping the invariant enforced in code, not only
+    in the SKILL.md prompt."""
+    existing = [e for e in existing if owns_marker(e.get("marker", ""))]
     existing_by_marker = {e["marker"]: e["event_id"] for e in existing}
     new_markers = {e["marker"] for e in new_events}
     to_update, to_create = [], []
@@ -355,7 +382,9 @@ def flag_flight_overlaps(car_events, calendar_events):
 def build_events(data, profile):
     rentals = data["rentals"]
     targets = profile["default_targets"]
-    cushion = profile.get("return_cushion_min", 0) or 0
+    # Clamp to >= 0: a negative cushion would push the return LATER and could
+    # wrap the time, and the "moved N min earlier" note would read as nonsense.
+    cushion = max(0, profile.get("return_cushion_min", 0) or 0)
 
     booking_locator = resolve_booking_locator(data, rentals)
     tag = booking_tag("car", booking_locator) if booking_locator else None
@@ -418,7 +447,7 @@ def build_events(data, profile):
                 "description": shared_body,
                 "allDay": False,
                 "startTime": at(pu_date, pu_time),
-                "endTime": at(pu_date, plus_30(pu_time)),
+                "endTime": plus_30_end(pu_date, pu_time),
                 "timeZone": tz,
             },
         })
@@ -445,7 +474,7 @@ def build_events(data, profile):
                 "description": return_body,
                 "allDay": False,
                 "startTime": at(ret_date, ret_start),
-                "endTime": at(ret_date, plus_30(ret_start)),
+                "endTime": plus_30_end(ret_date, ret_start),
                 "timeZone": tz,
             },
             "display": {"return_by": ret_time, "leave_by": ret_start},

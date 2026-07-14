@@ -94,6 +94,29 @@ def test_delete_guardrail_proceeds_within_cap(cars_mod):
     assert verdict["action"] == "proceed"
 
 
+def test_delete_guardrail_empty_deletes_proceeds(cars_mod):
+    assert cars_mod.delete_guardrail({"to_delete": []}, {})["action"] == "proceed"
+
+
+def test_delete_guardrail_marker_only_skips_deletes(cars_mod):
+    verdict = cars_mod.delete_guardrail({"to_delete": ["a"]},
+                                        {"allow_deletes": True, "updates_via_marker_only": True})
+    assert verdict["action"] == "skip_deletes"
+
+
+def test_reconcile_drops_foreign_markers_from_delete_scope(cars_mod, cars_profile, load_fixture):
+    """Defense-in-depth: even if a caller over-gathers a flight/lodging event into
+    `existing`, plan_reconcile must never emit its id in to_delete (domain guard)."""
+    new = cars_mod.build_events(load_fixture("cars/fixtures/slc_den_oneway.json"), cars_profile)
+    existing = [
+        {"marker": "[ttc:UA5:2026-08-04:SLC]:from", "event_id": "flight-leg"},  # foreign
+        {"marker": "[ttc:lodging:DENVER:2026-08-04]:stay", "event_id": "stay"},  # foreign
+        {"marker": "[ttc:car:SALTLAKECITY:2026-07-01]:span", "event_id": "old-car"},  # ours, stale
+    ]
+    plan = cars_mod.plan_reconcile(new["events"], existing)
+    assert plan["to_delete"] == ["old-car"]  # only the car event, never the flight/lodging
+
+
 def test_bridge_refuses_to_adopt_flight_events(cars_mod):
     """The domain guard keeps the car legacy bridge from adopting a FLIGHT event that
     shares the confirmation string — the cross-domain hazard."""
