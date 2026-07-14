@@ -21,6 +21,7 @@ PLUGIN_MANIFEST = PLUGIN_ROOT / ".claude-plugin" / "plugin.json"
 SKILLS = {
     "flights": PLUGIN_ROOT / "skills" / "flights-to-calendar" / "SKILL.md",
     "lodging": PLUGIN_ROOT / "skills" / "lodging-to-calendar" / "SKILL.md",
+    "cars": PLUGIN_ROOT / "skills" / "cars-to-calendar" / "SKILL.md",
 }
 
 # The four ladder sources, in canonical order, by the literal strings each
@@ -75,14 +76,15 @@ def test_step0_names_all_four_ladder_sources(skill):
 
 
 def test_step0_ladders_are_structurally_equivalent():
-    """Flights and lodging must present the same four sources in the same
-    order (extracted by first occurrence in each step-0 section)."""
+    """Every skill must present the same four sources in the same order
+    (extracted by first occurrence in each step-0 section)."""
     orders = {}
     for skill, path in SKILLS.items():
         section = _step0_section(path.read_text())
         orders[skill] = sorted(LADDER_SOURCES, key=section.index)
     assert orders["flights"] == LADDER_SOURCES, orders["flights"]
     assert orders["lodging"] == LADDER_SOURCES, orders["lodging"]
+    assert orders["cars"] == LADDER_SOURCES, orders["cars"]
 
 
 def test_step0_assembly_table_names_every_userconfig_knob():

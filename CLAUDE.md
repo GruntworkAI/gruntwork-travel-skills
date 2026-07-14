@@ -28,10 +28,11 @@ plugins/gruntwork-travel-skills/ # THE PLUGIN — everything an install ships
   config.example.json            # template (committed)
   config.json                    # personal values (GITIGNORED — never commit)
   config-builder.html            # offline config UI (download config.json + claude.ai paste-blob)
-  core/                          # shared spine, intentionally empty until a 3rd skill (rule of three)
+  core/                          # shared spine, still empty — rule-of-three bridge reached with cars; extraction deferred
   skills/
     flights-to-calendar/         # SKILL.md + README.md + scripts/build_events.py
     lodging-to-calendar/         # SKILL.md + README.md + scripts/build_lodging_events.py
+    cars-to-calendar/            # SKILL.md + README.md + scripts/build_car_events.py
 scripts/package.sh               # LEGACY side-load zip builder (not the install path)
 tests/                           # dev-only pytest harness (not shipped)
 docs/                            # reference docs (for users/deployers)
@@ -50,9 +51,10 @@ docs/                            # reference docs (for users/deployers)
 - **Idempotent writes.** Events carry a hidden marker; re-running an itinerary
   updates in place via search → update → create → reconcile. Don't regress to blind
   creates.
-- **`core/` stays empty until `cars-to-calendar` (the third skill) confirms the
-  seam.** Each SKILL.md must stand alone; shared scripts are accelerators, not hard
-  deps (self-contained runtimes like Claude Desktop have no shared filesystem).
+- **`core/` stays empty; the rule-of-three bridge is now reached (cars is the
+  third skill), but extraction is a separate, deferred decision.** Each SKILL.md
+  must stand alone; shared scripts are accelerators, not hard deps (self-contained
+  runtimes like Claude Desktop have no shared filesystem).
 
 ## Conventions
 

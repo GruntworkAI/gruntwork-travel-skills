@@ -27,7 +27,7 @@ Published by **GruntworkAI**.
 |---|---|---|
 | [`flights-to-calendar`](./plugins/gruntwork-travel-skills/skills/flights-to-calendar) | available | Flight confirmations → door-to-door events (flights, layovers, airport time, ground transport), each in the correct local timezone |
 | [`lodging-to-calendar`](./plugins/gruntwork-travel-skills/skills/lodging-to-calendar) | available | Hotels, Airbnbs, or a friend/family stay → all-day "where am I" span (+ timed check-in/out for hotels), in local time |
-| `cars-to-calendar` | planned | Rental car pickups / returns |
+| [`cars-to-calendar`](./plugins/gruntwork-travel-skills/skills/cars-to-calendar) | available | Agency car rentals → all-day "I have a car" span + timed pickup/return (one-way supported), in local time |
 
 Each skill has its own `SKILL.md` and `README.md` with domain-specific detail.
 This file covers the setup they share.
@@ -60,7 +60,7 @@ See [Work / Outlook calendars](#work--outlook-calendars) for how Outlook fits in
 The repo is its own plugin marketplace — one add, and updates arrive through the
 native plugin mechanism (no zips to download).
 
-**Current version:** 0.3.1
+**Current version:** 0.4.0
 
 **Claude Code:**
 
@@ -218,6 +218,7 @@ gruntwork-travel-skills/
       skills/
         flights-to-calendar/         <- SKILL.md + README.md + scripts/
         lodging-to-calendar/         <- SKILL.md + README.md + scripts/
+        cars-to-calendar/            <- SKILL.md + README.md + scripts/
   scripts/package.sh                 <- legacy repo tooling: builds a side-load zip (not shipped)
   tests/                             <- dev-only test harness (not shipped)
 ```

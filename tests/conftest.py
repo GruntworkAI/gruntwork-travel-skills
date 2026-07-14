@@ -33,6 +33,11 @@ def lodging_mod():
     return _load_module("build_lodging_events", "skills/lodging-to-calendar/scripts/build_lodging_events.py")
 
 
+@pytest.fixture(scope="session")
+def cars_mod():
+    return _load_module("build_car_events", "skills/cars-to-calendar/scripts/build_car_events.py")
+
+
 @pytest.fixture
 def flights_profile():
     """Flattened shared+flights profile mirroring config.example.json defaults,
@@ -58,6 +63,16 @@ def lodging_profile():
         "default_targets": ["personal"],
         "default_checkin_time": "16:00",
         "default_checkout_time": "11:00",
+    }
+
+
+@pytest.fixture
+def cars_profile():
+    """Flattened shared+cars profile mirroring config.example.json defaults."""
+    return {
+        "default_targets": ["personal"],
+        "return_cushion_min": 0,
+        "loyalty": [],
     }
 
 

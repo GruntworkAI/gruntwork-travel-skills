@@ -38,6 +38,7 @@ include=(
   "core"
   "skills/flights-to-calendar"
   "skills/lodging-to-calendar"
+  "skills/cars-to-calendar"
 )
 
 dest="$stage/$name"

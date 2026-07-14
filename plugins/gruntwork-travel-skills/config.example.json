@@ -42,6 +42,10 @@
       "lodging": {
         "default_checkin_time": "16:00",
         "default_checkout_time": "11:00"
+      },
+      "cars": {
+        "return_cushion_min": 0,
+        "loyalty": []
       }
     }
   }

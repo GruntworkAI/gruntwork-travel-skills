@@ -238,6 +238,10 @@
           <div class="field"><label>Check-in time</label><input type="time" id="checkin" value="16:00"></div>
           <div class="field"><label>Check-out time</label><input type="time" id="checkout" value="11:00"></div>
         </div>
+        <div class="row">
+          <div class="field"><label>Car return cushion (min)</label><input type="text" id="returnCushion" value="0"></div>
+          <div class="field"><label>Car loyalty (one Program:Number per line)</label><textarea id="loyalty" rows="2" placeholder="Hertz Gold Plus Rewards:1234567"></textarea></div>
+        </div>
       </div>
     </details>
   </div>
@@ -308,6 +312,11 @@
     return text.trim().split(/\s+/).filter(Boolean).map(function (a) { return a.toUpperCase(); });
   }
 
+  // One "Program:Number" loyalty entry per line -> array of trimmed strings.
+  function loyaltyArr(text) {
+    return (text || "").split(/\r?\n/).map(function (s) { return s.trim(); }).filter(Boolean);
+  }
+
   // v = plain form-values object (see readForm below) -> config object.
   function buildConfig(v) {
     var cal = v.cal.trim();
@@ -345,6 +354,10 @@
         lodging: {
           default_checkin_time: v.checkin || "16:00",
           default_checkout_time: v.checkout || "11:00"
+        },
+        cars: {
+          return_cushion_min: parseInt(v.returnCushion, 10) || 0,
+          loyalty: loyaltyArr(v.loyalty)
         }
       } }
     };
@@ -373,6 +386,8 @@
       ground: $("ground").value,
       checkin: $("checkin").value,
       checkout: $("checkout").value,
+      returnCushion: $("returnCushion").value,
+      loyalty: $("loyalty").value,
       aa: $("aa").checked,
       aaMax: $("aaMax").value,
       aaFuture: $("aaFuture").value,

@@ -1,7 +1,7 @@
 {
   "name": "gruntwork-travel-skills",
-  "version": "0.3.1",
-  "description": "A family of Claude skills that turn travel confirmations into clean, accurate calendar events. Flights and lodging today (ground transport planned), sharing one dedicated calendar, one config, one first-run interview.",
+  "version": "0.4.0",
+  "description": "A family of Claude skills that turn travel confirmations into clean, accurate calendar events. Flights, lodging, and car rentals today, sharing one dedicated calendar, one config, one first-run interview.",
   "author": {
     "name": "GruntworkAI",
     "url": "https://github.com/GruntworkAI"
@@ -13,6 +13,8 @@
     "calendar",
     "flights",
     "lodging",
+    "cars",
+    "car-rental",
     "google-calendar",
     "itinerary",
     "gruntwork"
@@ -89,6 +91,20 @@
       "title": "Default hotel check-out time",
       "description": "Used when the confirmation doesn't state a check-out time (24h HH:MM).",
       "default": "11:00"
+    },
+    "return_cushion_min": {
+      "type": "number",
+      "title": "Car return cushion (minutes)",
+      "description": "Pads the car-return event earlier than the stated return time (fuel, return-counter queue, shuttle), so the calendar shows when to leave. Default 0 = no shift; the return event sits at the deadline.",
+      "default": 0,
+      "min": 0
+    },
+    "loyalty": {
+      "type": "string",
+      "multiple": true,
+      "title": "Car rental loyalty",
+      "description": "Rental loyalty program(s), one \"Program:Number\" entry per line (e.g. \"Hertz Gold Plus Rewards:1234567\"). The skill stamps the entry whose program name matches the rental company onto that rental's events.",
+      "default": []
     },
     "auto_approve_enabled": {
       "type": "boolean",

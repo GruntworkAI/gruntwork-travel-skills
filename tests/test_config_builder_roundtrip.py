@@ -99,6 +99,8 @@ def _form_values(**over):
         "ground": "Uber",
         "checkin": "16:00",
         "checkout": "11:00",
+        "returnCushion": "0",
+        "loyalty": "",
         "aa": False,
         "aaMax": "20",
         "aaFuture": "true",
@@ -171,6 +173,21 @@ def test_blob_round_trips_through_build_script(tmp_path):
     assert parsed["profile_used"] == "default"
     assert parsed["events"], "round-trip produced no events"
     assert all(e["targets"] == ["personal"] for e in parsed["events"])
+
+
+@needs_node
+def test_builder_emits_cars_section(tmp_path):
+    """The builder produces a `cars` section: return_cushion_min (number) and a
+    loyalty list (one Program:Number entry per line)."""
+    values = _form_values(returnCushion="45", loyalty="Hertz Gold:123\nAvis Preferred:9")
+    out = _emit(values, tmp_path)
+    cars = json.loads(out["download"])["profiles"]["default"]["cars"]
+    assert cars["return_cushion_min"] == 45
+    assert cars["loyalty"] == ["Hertz Gold:123", "Avis Preferred:9"]
+
+    # Defaults: empty cushion -> 0, empty loyalty -> [].
+    default_cars = json.loads(_emit(_form_values(), tmp_path)["download"])["profiles"]["default"]["cars"]
+    assert default_cars == {"return_cushion_min": 0, "loyalty": []}
 
 
 @needs_node
