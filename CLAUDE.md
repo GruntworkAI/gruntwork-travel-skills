@@ -77,15 +77,29 @@ marketplace (`/plugin marketplace add GruntworkAI/gruntwork-travel-skills` in
 Claude Code; Settings → Customize → Plugins → Add marketplace in the consumer
 app) and install the plugin from it. Updates flow through the native
 `/plugin update` mechanism — merging to `main` with a bumped version IS the
-release. The old tag-driven zip release (`.github/workflows/release.yml`) is
-retired and removed.
+release for Claude Code (which resolves the marketplace from the default branch).
+The old tag-driven zip release (`.github/workflows/release.yml`) is retired and
+removed.
+
+**CONSUMER SURFACE NEEDS A GITHUB RELEASE/TAG (learned 2026-07-14, Path B).** The
+claude.ai / Claude **Desktop** install resolves the plugin via the repo's GitHub
+**release/tag**, not the default branch. If the latest release predates the current
+layout (or there's no release for the current version), the consumer install
+**404s** — this happened: "Latest" was a pre-restructure `v0.1.1`, and Desktop
+couldn't find `plugins/…`. So merging to `main` alone is **not** a complete release:
+after the version-bump merge, **cut a GitHub release + tag at `main` for the new
+version** (`gh release create vX.Y.Z --target main --latest …`) so release/tag
+resolvers get the current layout. Keep stale/old-layout releases from being
+"Latest".
 
 ### Cutting a release (version-bump mechanism)
 
 **Invariant: version bumps touch `plugins/gruntwork-travel-skills/.claude-plugin/plugin.json`
 + `.claude-plugin/marketplace.json` + `README.md` together** (the marketplace
 index is what clients read for updates — a plugin.json-only bump looks stale to
-`/plugin update`). Bump all in the same commit, merge to `main`, done.
+`/plugin update`). Bump all in the same commit, merge to `main`, **then cut the
+`vX.Y.Z` GitHub release/tag at `main` and mark it `--latest`** (required for the
+consumer-app install path — see the note above).
 
 ### Legacy side-load zip
 

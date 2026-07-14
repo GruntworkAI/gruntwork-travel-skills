@@ -268,3 +268,39 @@ def test_multi_rental_different_confirmations_no_tag(cars_mod, cars_profile, loa
     reconcile falls back to per-rental marker only."""
     result = cars_mod.build_events(_two_rentals(load_fixture), cars_profile)
     assert result["booking_tag"] is None
+
+
+def _car_marker_in_body(body):
+    """The [ttc:car:...] marker line from an event body (not the booking tag)."""
+    for line in body.splitlines():
+        if line.startswith("[ttc:car:"):
+            return line
+    return None
+
+
+def test_each_body_carries_its_own_suffixed_marker(cars_mod, cars_profile, load_fixture):
+    """Self-identifying bodies (Path-B F1): each event's body embeds its OWN
+    suffixed marker, so a reconcile gather reads it literally with no kind-inference.
+    A model that re-composes descriptions can't produce an inconsistent set."""
+    result = cars_mod.build_events(load_fixture("cars/fixtures/slc_den_oneway.json"), cars_profile)
+    by = {e["kind"]: e for e in result["events"]}
+    assert _car_marker_in_body(by["span"]["write"]["description"]) == "[ttc:car:SALTLAKECITY:2026-08-04]:span"
+    assert _car_marker_in_body(by["pickup"]["write"]["description"]) == "[ttc:car:SALTLAKECITY:2026-08-04]:pickup"
+    assert _car_marker_in_body(by["return"]["write"]["description"]) == "[ttc:car:SALTLAKECITY:2026-08-04]:return"
+    # every body still carries the booking tag on its own line
+    assert all("[ttc:booking:car:H3ZQ9X]" in e["write"]["description"] for e in result["events"])
+
+
+def test_reconcile_from_body_markers_is_idempotent(cars_mod, cars_profile, load_fixture):
+    """End-to-end idempotency of the self-identifying design: gather `existing` by
+    reading the marker LITERALLY from each event body (as a no-script runtime does),
+    then reconcile a re-paste -> all updates, nothing churns."""
+    result = cars_mod.build_events(load_fixture("cars/fixtures/slc_den_oneway.json"), cars_profile)
+    existing = [
+        {"marker": _car_marker_in_body(e["write"]["description"]), "event_id": f"evt-{i}"}
+        for i, e in enumerate(result["events"])
+    ]
+    plan = cars_mod.plan_reconcile(result["events"], existing)
+    assert len(plan["to_update"]) == 3
+    assert plan["to_create"] == []
+    assert plan["to_delete"] == []
