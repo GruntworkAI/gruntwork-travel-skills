@@ -84,6 +84,15 @@ user accepted as defaults (they flow at read time from plugin settings or
 configure (a cars interview writes no `flights` or `lodging` knobs). The full
 rule is specified in the flights step 0a (the canonical interview).
 
+**Calendar entry shape (do not shortcut it).** A `calendars` entry is keyed by the
+calendar's **name** and its value is `{"connector": "google", "calendar_name":
+"<name>"}` — the name is the portable identity (ADR-001). The resolved id lives
+**only** inside the managed `calendar_ref` object (`{id, captured_by, captured_at,
+account_hint}`), added on first successful resolve. Do **not** persist a bare
+`{"<name>": {"id": "…"}}` (id as the whole value, no `connector`/`calendar_name`) —
+that drops the portable identity and won't drive the step-0 resolution ladder.
+Match `config.example.json`'s shape exactly.
+
 - **Claude Code:** write the object to `${CLAUDE_PLUGIN_DATA}/config.json` — the
   plugin's durable data directory (`~/.claude/plugins/data/<plugin>/`),
   auto-created on first reference and persistent across `/plugin update` and
@@ -318,18 +327,27 @@ calendar over the pickup and return windows for a **flights-created ground leg**
 that overlaps — a `[ttc:<AIRLINE>…]:to` / `:from` marker (the ride to/from the
 airport), detected by window list + marker match (`flag_flight_overlaps` does this
 when you pass `calendar_events` to `--plan`). On an overlap, **add an advisory to
-the proposal** naming the specific overlapping flights event and offer the user
+the proposal** naming the specific overlapping flights event(s) and offer the user
 **per-trip** options:
 - leave the flights ride leg as-is (both show; harmless if you want the buffer);
-- delete that flights event yourself if the rental replaces it;
+- **delete the overlapping ride leg(s) — on the user's explicit confirmation, you
+  may remove exactly the flights event(s) named in the advisory** (the rental
+  replaces them);
 - re-run flights for this trip with a self-drive ground override so it writes no
   ride leg.
 
 The advisory must **not** tell the user to change the global `ground_transport_mode`
 config value as a per-trip remedy — that knob is global and would change every
-future trip; state that caveat. Cars **never writes, edits, or deletes** the
-flights event — the domain-guard invariant holds (a skill touches only its own
-markers).
+future trip; state that caveat.
+
+**The domain guard, precisely.** Cars' *reconcile* never touches a flights or
+lodging event: its create/update/delete plan is scoped to `[ttc:car:…]` markers
+only, so it can never autonomously edit or delete another skill's events. Deleting
+an overlapping flights ride leg is **not** a reconcile action — it happens only when
+the user explicitly says "yes, delete it," and you delete **only** the specific
+event id(s) you named in the advisory (never a wider sweep, never by re-running the
+reconcile diff over flights markers). If in any doubt about which events the user
+means, re-confirm before deleting.
 
 **When this changes an existing rental.** If step 4 finds events already on the
 calendar for this booking's tag (a moved rental, a cancellation), present the
@@ -381,10 +399,11 @@ off and I'll fix it in place — no duplicates."
 **Idempotency & reconcile-as-a-unit.** Re-running must update in place, not
 duplicate — and a *changed* rental must reconcile as a whole (move it, or remove
 it), never leave a stale bar behind. Two body tokens drive this (see the metadata
-convention): the per-rental **marker** `[ttc:car:{CITY}:{PICKUP_DATE}]` (+ `:span`
-/ `:pickup` / `:return`; keyed on pickup city + pickup date, falling back to the
-pickup location then the company) is the match key; the **booking tag**
-`[ttc:booking:car:{LOCATOR}]` groups the rental. For each target calendar:
+convention): the per-rental **marker** `[ttc:car:{CITY}:{PICKUP_DATE}]:{span|pickup|return}`
+(self-identifying — **read the full suffixed marker verbatim from each gathered
+event's body; never re-derive the suffix from the event's kind**) is the match key;
+the **booking tag** `[ttc:booking:car:{LOCATOR}]` groups the rental. For each target
+calendar:
 
 1. **Gather the booking — window list + tag match, never a text search.** First
    pin down the old rental's dates: the change confirmation usually shows them;
@@ -433,8 +452,21 @@ marker.
 
 **Two identity tokens, one purpose each** (same model as the flights/lodging
 skills). Every event body carries two hidden `[ttc:...]` tokens:
-- the **per-rental marker** `[ttc:car:{CITY_KEY}:{PICKUP_DATE}]` (+ suffix `:span`,
-  `:pickup`, `:return`) — the within-trip match key: what changed.
+- the **per-rental marker** — **each event body carries its OWN suffixed marker**,
+  written on its own line: the span event's body carries
+  `[ttc:car:{CITY_KEY}:{PICKUP_DATE}]:span`, the pickup event's carries `…:pickup`,
+  the return event's carries `…:return`. The marker is **self-identifying** — a
+  reconcile gather reads the suffixed marker verbatim from the body, so it never has
+  to infer which event is which from its kind. **Do not** write the bare
+  base marker (no suffix) to a body, and **do not** write the same marker to more
+  than one event — an inconsistent or collision-prone set breaks idempotent
+  reconcile (the span can duplicate on a re-paste). `{CITY_KEY}` is the pickup city
+  **normalized**: uppercased, every non-alphanumeric character stripped, truncated to
+  24 chars (e.g. `Salt Lake City` → `SALTLAKECITY`); fall back to the pickup location
+  then the company when there's no city. Normalize identically every time so a later
+  reconcile's freshly-built marker matches the one already on the calendar.
+  `build_car_events.py` produces exactly this — when it runs, use its
+  `write.description` verbatim rather than re-composing the body.
 - the **booking tag** `[ttc:booking:car:{LOCATOR}]` — the trip grouping key. The
   `car` domain namespaces it so a flight or lodging reconcile never matches a car
   event even when they share a root locator. `{LOCATOR}` is the confirmation number

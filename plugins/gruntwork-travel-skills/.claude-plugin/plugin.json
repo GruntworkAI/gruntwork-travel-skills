@@ -1,6 +1,6 @@
 {
   "name": "gruntwork-travel-skills",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "A family of Claude skills that turn travel confirmations into clean, accurate calendar events. Flights, lodging, and car rentals today, sharing one dedicated calendar, one config, one first-run interview.",
   "author": {
     "name": "GruntworkAI",

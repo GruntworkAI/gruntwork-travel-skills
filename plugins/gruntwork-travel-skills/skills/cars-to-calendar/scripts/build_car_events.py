@@ -348,7 +348,8 @@ def intervals_overlap(a_start, a_end, b_start, b_end):
 
 R12_OPTIONS = [
     "Leave the flights ride leg as-is (both will show; harmless if you want the buffer).",
-    "Delete that flights event yourself if the rental replaces it.",
+    "Delete the overlapping ride leg(s) — on your explicit confirmation I can remove "
+    "exactly the flights event(s) named above (never a wider sweep).",
     "Re-run flights for this trip with a self-drive ground override so it writes no ride "
     "leg. (Note: ground_transport_mode is a global default — change it per-trip, not "
     "globally, unless you want it changed for every trip.)",
@@ -413,7 +414,11 @@ def build_events(data, profile):
         if ret_date < pu_date:
             warnings.append(f"{span_title(r)}: return date {ret_date} is before pickup {pu_date}.")
 
-        shared_body = build_body(r, marker, loyalty_val, tag)
+        # Each event's body carries its OWN suffixed marker (self-identifying), so a
+        # reconcile gather reads the marker literally from the body — no need to
+        # infer the suffix from the event's kind. (A model that re-composes the
+        # description instead of using this output verbatim would otherwise produce
+        # an inconsistent set; self-identifying markers remove that failure mode.)
 
         # 1. All-day span (always). Exclusive end = return + 1.
         events.append({
@@ -424,7 +429,7 @@ def build_events(data, profile):
             "write": {
                 "summary": span_title(r),
                 "location": pickup_loc,
-                "description": shared_body,
+                "description": build_body(r, marker + ":span", loyalty_val, tag),
                 "allDay": True,
                 "startTime": f"{pu_date}T00:00:00",
                 "endTime": f"{add_days(ret_date, 1)}T00:00:00",
@@ -444,7 +449,7 @@ def build_events(data, profile):
             "write": {
                 "summary": f"Pick up — {company} ({pu_place})",
                 "location": pickup_loc,
-                "description": shared_body,
+                "description": build_body(r, marker + ":pickup", loyalty_val, tag),
                 "allDay": False,
                 "startTime": at(pu_date, pu_time),
                 "endTime": plus_30_end(pu_date, pu_time),
@@ -462,7 +467,7 @@ def build_events(data, profile):
                 f"{span_title(r)}: return event moved {cushion} min earlier "
                 f"(leave by {ret_start}; return by {ret_time})."
             )
-        return_body = build_body(r, marker, loyalty_val, tag, extra_lines=[f"Return by {ret_time}"])
+        return_body = build_body(r, marker + ":return", loyalty_val, tag, extra_lines=[f"Return by {ret_time}"])
         events.append({
             "kind": "return",
             "title": f"Return — {company} ({ret_place})",
