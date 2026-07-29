@@ -115,3 +115,11 @@ consumer-app install path — see the note above).
   `dist/` is gitignored — built zips are never committed. If you run it,
   inspect the printed file list: no dev artifacts, no personal data (synthetic
   examples only; see the personal-data lesson in the migration session note).
+
+## Gotchas
+
+| Issue | Symptom | Cause / fix |
+|-------|---------|-------------|
+| **Never test against the "Travel Agent" calendar** | Test events show up in Flighty as real flights. | "Travel Agent" is wired into the Flighty chain (skill → Google calendar → Apple Calendar → Flighty). Writes there reach a live flight tracker. **Use the "Incognito" calendar for all testing.** This is a dev-workflow rule, not a config default — the skills honor whatever config names, so nothing stops you pointing a test run at the live calendar. |
+| **All-day events need full midnight ISO timestamps** | Calendar tool rejects the write: `start_time must be an ISO 8601 timestamp`. | A bare date is not accepted. Send `2026-06-22T00:00:00` — the midnight-timestamp form is stored as a proper date-type all-day event. End date is check-out **+ 1**. See `skills/lodging-to-calendar/SKILL.md` (~line 268). |
+| **Reconcile must list the whole trip window, unfiltered** | An itinerary change deletes the flights but strands old ground legs on the calendar. | Matching by PNR/confirmation text misses legacy ground legs that never carried the code. Gather the **full window** and match by hidden marker instead. Caught 2026-07-13 on the G3ZQDV Aspen→SLC swap. See `gather_legacy_existing` in `skills/flights-to-calendar/SKILL.md` (~line 561) — and note that a count mismatch means the full-window list wasn't gathered, *not* that the old trip was smaller. |
